@@ -2,8 +2,10 @@ package ai.mobilecore.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -484,6 +486,7 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
     }
 
     fun bind(model: VisionModelImportUiModel, callbacks: VisionModelImportCallbacks = VisionModelImportCallbacks()) {
+        setBackgroundColor(Palette.background)
         content.removeAllViews()
         content.addView(header())
         content.addView(space(12))
@@ -514,8 +517,10 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
     private fun summaryCard(model: VisionModelImportUiModel): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(15), dp(16), dp(15))
-        background = rounded(Palette.mintWash, Palette.mint, 16f)
-        addView(text("${model.readyCount} / ${model.totalCount} 模型包就绪", 18f, Palette.deepInk, Typeface.BOLD))
+        background = rounded(Palette.cyanWash, Color.TRANSPARENT, TuiMaTheme.cardRadiusDp)
+        addView(text("${model.readyCount} / ${model.totalCount} 模型包就绪", 18f, Palette.deepInk, Typeface.BOLD).apply {
+            fontFeatureSettings = "tnum"
+        })
         addView(space(4))
         addView(text(model.summary, 13f, Palette.ink))
         addView(space(10))
@@ -527,8 +532,8 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(15), dp(15), dp(14))
-            background = rounded(Palette.surface, Palette.stroke, 16f)
-            elevation = dp(1).toFloat()
+            background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
+            elevation = dp(TuiMaTheme.cardElevationDp).toFloat()
 
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -545,23 +550,31 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
             addView(space(11))
             addView(text(model.statusDetail, 13f, Palette.ink))
             addView(space(10))
+            addView(thinDivider())
+            addView(space(8))
             addView(metaRow("格式", model.formatLabel))
             addView(metaRow("运行时", model.runtimeLabel))
             addView(metaRow("加速", model.accelerationLabel))
             addView(space(8))
             model.artifactLabels.forEach { label ->
-                addView(text("• $label", 12f, Palette.muted).apply { setPadding(0, dp(2), 0, dp(2)) })
+                addView(text("• $label", 12f, Palette.muted).apply {
+                    setPadding(0, dp(2), 0, dp(2))
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                })
             }
             model.progressPercent?.let { percent ->
                 addView(space(10))
                 addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                     progress = percent
-                    progressTintList = ColorStateList.valueOf(Palette.mintDark)
-                    progressBackgroundTintList = ColorStateList.valueOf(Palette.stroke)
+                    progressTintList = ColorStateList.valueOf(Palette.cyan)
+                    progressBackgroundTintList = ColorStateList.valueOf(Palette.surfaceSubtle)
                     contentDescription = "${model.title} 导入进度 $percent%"
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)))
                 addView(space(5))
-                addView(text(model.progressLabel.orEmpty(), 12f, Palette.muted))
+                addView(text(model.progressLabel.orEmpty(), 12f, Palette.muted).apply {
+                    fontFeatureSettings = "tnum"
+                })
             }
             if (model.actions.isNotEmpty()) {
                 addView(space(12))
@@ -574,8 +587,9 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             model.actions.forEachIndexed { index, action ->
+                val isPrimary = index == 0 && !action.destructive
                 addView(
-                    actionButton(action) { dispatchAction(action.id, model.id, callbacks) },
+                    actionButton(action, isPrimary = isPrimary) { dispatchAction(action.id, model.id, callbacks) },
                     LinearLayout.LayoutParams(0, dp(TuiMaTheme.minimumTouchTargetDp), 1f).apply {
                         if (index > 0) marginStart = dp(8)
                     }
@@ -595,6 +609,14 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
         }
     }
 
+    private fun thinDivider(): View = View(context).apply {
+        setBackgroundColor(Palette.divider)
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            maxOf(1, dp(0.5f)),
+        )
+    }
+
     private fun metaRow(label: String, value: String): View = LinearLayout(context).apply {
         gravity = Gravity.TOP
         setPadding(0, dp(2), 0, dp(2))
@@ -605,32 +627,35 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
     private fun statusPill(label: String, accent: Int): TextView = text(label, 11f, accent, Typeface.BOLD).apply {
         gravity = Gravity.CENTER
         setPadding(dp(9), dp(5), dp(9), dp(5))
-        background = rounded(tint(accent, 0.12f), tint(accent, 0.40f), 99f)
+        background = rounded(tint(accent, 0.14f), Color.TRANSPARENT, 99f)
     }
 
-    private fun actionButton(action: VisionModelActionUiModel, onClick: () -> Unit): Button = Button(context).apply {
+    private fun actionButton(action: VisionModelActionUiModel, isPrimary: Boolean, onClick: () -> Unit): Button = Button(context).apply {
         text = action.label
         textSize = 13f
         isAllCaps = false
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(if (action.destructive) 0xFFE15E64.toInt() else Palette.deepInk)
-        background = rounded(
-            if (action.destructive) tint(0xFFE15E64.toInt(), 0.08f) else Palette.mintPale,
-            if (action.destructive) tint(0xFFE15E64.toInt(), 0.34f) else Palette.mint,
-            14f
-        )
+        backgroundTintList = null
+        stateListAnimator = null
+        val (bg, fg) = when {
+            action.destructive -> Palette.dangerWash to Palette.danger
+            isPrimary -> Palette.primaryFill to Palette.onPrimary
+            else -> Palette.surfaceSubtle to Palette.deepInk
+        }
+        setTextColor(fg)
+        background = rounded(bg, Color.TRANSPARENT, 12f)
         contentDescription = action.label
         setOnClickListener { onClick() }
     }
 
     private fun statusColor(status: VisionPackageStatus): Int = when (status) {
-        VisionPackageStatus.READY -> Palette.mintDark
+        VisionPackageStatus.READY -> Palette.cyan
         VisionPackageStatus.LIMITED -> Palette.sky
         VisionPackageStatus.IMPORTING -> Palette.blue
         VisionPackageStatus.PAUSED -> Palette.lavender
         VisionPackageStatus.MISSING_FILES -> Palette.muted
         VisionPackageStatus.INCOMPATIBLE,
-        VisionPackageStatus.FAILED -> 0xFFE15E64.toInt()
+        VisionPackageStatus.FAILED -> Palette.danger
     }
 
     private fun text(value: String, sizeSp: Float, color: Int, style: Int = Typeface.NORMAL): TextView =
@@ -645,7 +670,7 @@ class VisionModelImportScreen(context: Context) : LinearLayout(context) {
     private fun rounded(fill: Int, stroke: Int, radiusDp: Float): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         setColor(fill)
-        setStroke(dp(1), stroke)
+        if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
         cornerRadius = dp(radiusDp).toFloat()
     }
 

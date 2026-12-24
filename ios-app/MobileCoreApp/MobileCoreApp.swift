@@ -81,6 +81,7 @@ final class MobileCoreAppState: ObservableObject {
     @Published var operation = MobileCoreOperation.idle
     @Published var isChatCancelling = false
     @Published var copiedToastVisible = false
+    @Published var replyCopiedToastVisible = false
 
     let apiKey = "local"
 
@@ -245,6 +246,20 @@ final class MobileCoreAppState: ObservableObject {
         Task {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             copiedToastVisible = false
+        }
+    }
+
+    func copyReply() {
+        let text = lastReply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            return
+        }
+        UIPasteboard.general.string = lastReply
+        statusMessage = "Copied reply"
+        replyCopiedToastVisible = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            replyCopiedToastVisible = false
         }
     }
 

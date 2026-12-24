@@ -136,3 +136,31 @@ xcodebuild \
 # 2. Verify SSE /v1/chat/completions, response_format json_schema, tools, and /v1/embeddings.
 # 3. Record load_time_ms, first_token_ms, decode tok/s, resident_memory_mb, and thermal state.
 ```
+
+---
+
+## 5. UI v2 Multi-Tab Visual Verification (Android Emulator, Light + Dark)
+
+- **Device**: `emulator-5554` (`openbot_api35`, `sdk_gphone64_arm64`, API `35`, `1080×2400`, `420 dpi` — explicitly **Android Emulator**, never physical device).
+- **APK**: `android-app/app/build/outputs/apk/debug/app-debug.apk` (`45 MB`, SHA-256 `14bb2974e7ec9b69782c73fc999e35a720c18977e90c4349938965a0fce0e29a`; cold launch `TotalTime: 2424 ms`).
+- **Build verification**: `./gradlew :app:assembleDebug` succeeded cleanly (48s). Emulator shut down cleanly via `adb emu kill` after capture.
+- **Evidence directory (local)**: `/Volumes/SanDisk/Builds/mobilecore-qa-runs/ui-v2/` (UI hierarchy dumps `dump-home.xml`, `dump-settings.xml`, and `emulator.log`).
+
+### Visual Verification Matrix (`read_file` inspected)
+
+| Mode | Screen | Status | Key Visual Checks |
+| --- | --- | --- | --- |
+| Light (`uimode night no`) | Home (`首页`) | **PASS** | `#F8FAFC`/`#FFFFFF` Tier 0–1 hierarchy, Arctic Cyan `✓ Tools / ✓ JSON / ✓ Embed` pills (zero green), flat solid `#2563EB` CTA, borderless inset tiles, crisp bottom nav hairline |
+| Light | Benchmark (`跑分`) | **PASS** | Borderless mode selector (`快速` / `标准` / `压力`), flat solid `#2563EB` CTA, hairline dividers in `开始前检查`, zero elevation |
+| Light | Models (`模型`) | **PASS** | Flattened hairline rows, `Mobile Model Playground` (`31 个`, `固定 revision 与 SHA-256`, `0 / 31 个`, `2 个通过展示门禁`), zero box-in-box nesting |
+| Light | Settings (`我的`) | **PASS** | Borderless rows with hairline dividers across `我的` and `实验室`, Arctic Cyan / Blue / Lavender icon badges and pills |
+| Light | Developer API (`开发者接口`) | **PASS** | Zero route label truncation (`/health`, `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/metrics`, `/v1/benchmark/latest` all legible), inset URL well, crisp 3-up action cards |
+| Dark (`uimode night yes`) | Home (`首页`) | **PASS** | Deep `#0B1220`/`#131E32` slate, solid `#60A5FA` CTA with `#0B1220` dark ink (high contrast, zero gradient), Arctic Cyan `#22D3EE` badges on `#12283A` (zero green) |
+| Dark | Developer API (`开发者接口`) | **PASS** | Deep slate surfaces, high-contrast `GET`/`POST` badges, zero route truncation, crisp hairline dividers |
+| Dark | Settings (`我的`) | **PASS** | Deep slate hierarchy, legible muted subtitles, flattened borderless rows with hairline dividers, zero green |
+
+### Minor Non-Blocking Visual Notes
+
+1. **Home 4-column metric strip baseline (`android-home-light.png`, `android-home-dark.png`)**: `4 核` sits ~2–3px lower than `1.2 GB`, `100%`, and `25.0°C` because the CJK glyph `核` increases the `TextView` line height relative to ASCII digits. Purely cosmetic; does not clip or impair readability.
+2. **Previously noted Developer API route truncation (v0.2 initial smoke #3)**: **FIXED & VERIFIED** in UI v2 — all endpoint paths render cleanly without clipping in both Light and Dark Mode.
+3. **Static capability badges while unloaded**: Unchanged by design — `✓ Tools / ✓ JSON / ✓ Embed` indicate runtime support while `/health` reports `false` until a model is loaded.

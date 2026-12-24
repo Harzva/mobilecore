@@ -287,6 +287,64 @@ class PlaygroundPresenterTest {
         assertTrue(model.primaryActionEnabled)
     }
 
+    @Test
+    fun `capability tags surface tools and json for supported catalog entries`() {
+        val supportedIds = setOf(
+            "granite-4.0-micro-q4-k-m-official",
+            "lfm2.5-1.2b-instruct-q4-k-m-official",
+            "qwen3.5-2b-q4-k-m-unsloth",
+            "qwen3.5-4b-q4-k-m-unsloth",
+        )
+        for (id in supportedIds) {
+            val entry = catalog.entries.first { it.id == id }
+            val model = PlaygroundPresenter.present(entry, emptySet(), null)
+            assertTrue("$id should expose Tools tag", "Tools" in model.capabilityTags)
+            assertTrue("$id should expose JSON tag", "JSON" in model.capabilityTags)
+        }
+
+        val plainEntry = catalog.entries.first { it.id == "qwen2.5-0.5b-instruct-q4-k-m-official" }
+        val plainModel = PlaygroundPresenter.present(plainEntry, emptySet(), null)
+        assertTrue("plain text model should have no default capability tags", plainModel.capabilityTags.isEmpty())
+    }
+
+    @Test
+    fun `capability tags respect explicit overrides and catalog modalities`() {
+        val plainEntry = catalog.entries.first { it.id == "qwen2.5-0.5b-instruct-q4-k-m-official" }
+        val overridden = PlaygroundPresenter.present(
+            entry = plainEntry,
+            localFileNames = emptySet(),
+            activeModelPath = null,
+            supportsToolCalling = true,
+            supportsStructuredOutputs = false,
+            supportsEmbeddings = true,
+        )
+        assertEquals(listOf("Tools", "Embed"), overridden.capabilityTags)
+
+        val suppressed = PlaygroundPresenter.capabilityTagsFor(
+            entry = catalog.entries.first { it.id == "granite-4.0-micro-q4-k-m-official" },
+            supportsToolCalling = false,
+            supportsStructuredOutputs = false,
+            supportsEmbeddings = false,
+        )
+        assertTrue(suppressed.isEmpty())
+
+        val omniEntry = catalog.entries.first { it.id == "qwen2.5-omni-3b-q4-k-m-ggml-org" }
+        val omniTags = PlaygroundPresenter.capabilityTagsFor(omniEntry)
+        val expectsVision = omniEntry.declaredCapabilities.inputs.any { it.equals("image", true) } ||
+            omniEntry.verifiedCapabilities.inputs.any { it.equals("image", true) }
+        val expectsAudio = omniEntry.declaredCapabilities.inputs.any { it.equals("audio", true) } ||
+            omniEntry.verifiedCapabilities.inputs.any { it.equals("audio", true) }
+        assertEquals(expectsVision, "Vision" in omniTags)
+        assertEquals(expectsAudio, "Audio" in omniTags)
+
+        val allowed = setOf("Tools", "JSON", "Embed", "Vision", "Audio")
+        for (entry in catalog.entries) {
+            val tags = PlaygroundPresenter.capabilityTagsFor(entry)
+            assertTrue("unexpected tags for ${entry.id}: $tags", tags.all { it in allowed })
+            assertEquals("duplicate tags for ${entry.id}: $tags", tags.distinct().size, tags.size)
+        }
+    }
+
     private fun snapshot(
         modelId: String,
         phase: PlaygroundInstallPhase,

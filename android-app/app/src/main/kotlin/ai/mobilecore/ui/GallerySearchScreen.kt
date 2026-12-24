@@ -84,7 +84,7 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         addView(TextView(context).apply {
             text = "本地视觉搜索"
             textSize = 12f
-            setTextColor(Palette.mintDark)
+            setTextColor(Palette.cyan)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
         })
@@ -104,11 +104,11 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         addView(TextView(context).apply {
             text = "  ${model.privacyLabel}  "
             textSize = 12f
-            setTextColor(Palette.mintDark)
+            setTextColor(Palette.cyan)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(Palette.mintPale, Palette.mint, 999f)
-            setPadding(dp(7), dp(5), dp(7), dp(5))
+            background = rounded(Palette.cyanPale, Color.TRANSPARENT, 999f)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
         }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -122,8 +122,8 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(15), dp(16), dp(15))
         background = rounded(
-            color = if (status.isSuccess) Palette.mintWash else Palette.surface,
-            stroke = if (status.isSuccess) Palette.mint else Palette.stroke,
+            color = if (status.isSuccess) Palette.cyanWash else Palette.surface,
+            stroke = if (status.isSuccess) tint(Palette.cyan, 0.35f) else Palette.stroke,
             radiusDp = TuiMaTheme.cardRadiusDp,
         )
 
@@ -134,7 +134,7 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         heading.addView(IconBadgeView(
             context,
             if (status.eyebrow.startsWith("相册")) "image" else "chip",
-            if (status.isSuccess) Palette.mintDark else Palette.blue,
+            if (status.isSuccess) Palette.cyan else Palette.blue,
         ), LinearLayout.LayoutParams(dp(38), dp(38)))
         heading.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -142,7 +142,7 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
             addView(TextView(context).apply {
                 text = status.eyebrow
                 textSize = 11f
-                setTextColor(if (status.isSuccess) Palette.mintDark else Palette.muted)
+                setTextColor(if (status.isSuccess) Palette.cyan else Palette.muted)
                 setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.04f
             })
@@ -168,9 +168,9 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
             addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                 isIndeterminate = status.progressPercent == null
                 status.progressPercent?.let { progress = it }
-                progressTintList = ColorStateList.valueOf(Palette.mintDark)
-                indeterminateTintList = ColorStateList.valueOf(Palette.mintDark)
-                progressBackgroundTintList = ColorStateList.valueOf(Palette.stroke)
+                progressTintList = ColorStateList.valueOf(Palette.cyan)
+                indeterminateTintList = ColorStateList.valueOf(Palette.cyan)
+                progressBackgroundTintList = ColorStateList.valueOf(Palette.surfaceSubtle)
                 contentDescription = status.progressPercent?.let { "进度 $it%" } ?: "正在处理"
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -246,9 +246,9 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
             isSaveEnabled = false
             setAutofillHints()
             background = rounded(
-                color = if (model.queryEnabled) Palette.surface else Palette.background,
-                stroke = if (model.queryEnabled) Palette.blue else Palette.stroke,
-                radiusDp = 13f,
+                color = if (model.queryEnabled) Palette.surfaceSubtle else Palette.background,
+                stroke = if (model.queryEnabled) tint(Palette.blue, 0.45f) else Color.TRANSPARENT,
+                radiusDp = 12f,
             )
             setPadding(dp(15), 0, dp(15), 0)
             contentDescription = "照片搜索描述"
@@ -328,17 +328,34 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(6))
         })
-        addView(TextView(context).apply {
-            text = model.resultMessage
-            textSize = 13f
-            setTextColor(if (model.showNoMatch) Palette.ink else Palette.muted)
-            setLineSpacing(0f, 1.18f)
-        })
+        if (model.results.isEmpty() && !model.isSearching) {
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, TuiMaTheme.cardRadiusDp)
+                addView(TextView(context).apply {
+                    text = model.resultMessage
+                    textSize = 13f
+                    setTextColor(if (model.showNoMatch) Palette.ink else Palette.muted)
+                    setLineSpacing(0f, 1.18f)
+                })
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(6) })
+        } else {
+            addView(TextView(context).apply {
+                text = model.resultMessage
+                textSize = 13f
+                setTextColor(if (model.showNoMatch) Palette.ink else Palette.muted)
+                setLineSpacing(0f, 1.18f)
+            })
+        }
 
         if (model.isSearching) {
             addView(ProgressBar(context).apply {
                 isIndeterminate = true
-                indeterminateTintList = ColorStateList.valueOf(Palette.mintDark)
+                indeterminateTintList = ColorStateList.valueOf(Palette.cyan)
                 contentDescription = "正在搜索本机照片"
             }, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -391,13 +408,13 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         isClickable = true
         isFocusable = true
         contentDescription = "第 ${result.rank} 个结果，${result.title}，${result.scoreLabel}，${result.sourceLabel}"
-        background = rounded(Palette.surface, Palette.stroke, 13f)
+        background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
         setPadding(dp(8), dp(8), dp(8), dp(11))
         setOnClickListener { actions.openGalleryResult(result.mediaId, result.contentUri) }
 
         val thumbnail = FrameLayout(context).apply {
             background = rounded(
-                if (result.source == GalleryResultSource.G2D_VERIFIED) Palette.lavenderWash else Palette.blueWash,
+                if (result.source == GalleryResultSource.G2D_VERIFIED) Palette.lavenderWash else Palette.surfaceSubtle,
                 Color.TRANSPARENT,
                 10f,
             )
@@ -463,9 +480,15 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
         metadata.addView(TextView(context).apply {
             text = result.scoreLabel
             textSize = 10f
-            setTextColor(Palette.ink)
-            gravity = Gravity.END
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            setTextColor(Palette.deepInk)
+            setTypeface(typeface, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
+            background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 999f)
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(6)
+        })
         addView(metadata, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -475,7 +498,7 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
     private fun sectionEyebrow(value: String): TextView = TextView(context).apply {
         text = value
         textSize = 11f
-        setTextColor(Palette.mintDark)
+        setTextColor(Palette.cyan)
         setTypeface(typeface, Typeface.BOLD)
         letterSpacing = 0.06f
     }
@@ -506,21 +529,20 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
 
     private fun Button.applyPrimaryEnabled(enabled: Boolean) {
         isEnabled = enabled
-        setTextColor(if (enabled) Color.WHITE else Palette.muted)
+        setTextColor(if (enabled) Palette.onPrimary else Palette.muted)
         background = rounded(
-            if (enabled) Palette.blue else Palette.surface,
-            if (enabled) Palette.blue else Palette.stroke,
+            if (enabled) Palette.primaryFill else Palette.surfaceSubtle,
+            Color.TRANSPARENT,
             12f,
         )
     }
 
     private fun Button.applySecondaryEnabled(enabled: Boolean) {
         isEnabled = enabled
-        alpha = if (enabled) 1f else 0.62f
-        setTextColor(if (enabled) Palette.blue else Palette.muted)
+        setTextColor(if (enabled) Palette.deepInk else Palette.muted)
         background = rounded(
-            Palette.surface,
-            if (enabled) Palette.blue else Palette.stroke,
+            Palette.surfaceSubtle,
+            Color.TRANSPARENT,
             12f,
         )
     }
@@ -533,10 +555,17 @@ class GallerySearchScreen(context: Context) : LinearLayout(context) {
             if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
         }
 
+    private fun tint(color: Int, alpha: Float): Int = Color.argb(
+        (255 * alpha).toInt().coerceIn(0, 255),
+        Color.red(color),
+        Color.green(color),
+        Color.blue(color),
+    )
+
     private fun space(heightDp: Int): View = View(context).apply {
         layoutParams = LinearLayout.LayoutParams(1, dp(heightDp))
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 }

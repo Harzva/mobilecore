@@ -2,6 +2,7 @@ package ai.mobilecore.ui
 
 import ai.mobilecore.benchmark.BenchmarkProfile
 import ai.mobilecore.benchmark.BenchmarkUiState
+import java.util.Locale
 
 data class BenchmarkLiveSnapshot(
     val batteryPercent: Int? = null,
@@ -95,5 +96,5 @@ object BenchmarkScreenPresenter {
         return formatRemainingDuration(remaining.coerceAtLeast(1_000L))
     }
 
-    private fun formatScore(value: Int): String = "%,d".format(value)
+    private fun formatScore(value: Int): String = "%,d".format(Locale.US, value)
 }

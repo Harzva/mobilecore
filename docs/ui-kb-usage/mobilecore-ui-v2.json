@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "iteration": "mobilecore-ui-v2",
+  "scope": "MobileCore/TuiMa native UI v2 Light+Dark polish across Android (5 tabs: Home, Benchmark, Results, Models/Playground, Settings/Lab + 4 Lab sub-screens: OmniLifecycle, GallerySearch, VisionModelImport, G2dValidation) and iOS (SwiftUI ContentView)",
+  "problem_evidence": [
+    "Legacy dark washes mintPale (#11302B) and mintWash (#0F2624) rendered as muddy military green on OLED; dark amberWash (#332812) carried an olive cast.",
+    "iOS Palette.primaryButtonForeground hardcoded Color.white on dark blue (#60A5FA, ~2.54:1 contrast fail) and dark ink (#F1F5F9, ~1.09:1 contrast fail).",
+    "Android Light tokens failed WCAG AA normal-text contrast on mintDark (#0F9D7A, 3.43:1), sky (#0EA5E9, 2.77:1), amber (#D97706, 3.19:1), danger on dangerWash (#DC2626, 4.41:1), and muted on surfaceSubtle (#64748B, 4.34:1).",
+    "Box-in-box nested borders appeared in Android miniListCard inside surfaceCard (Settings/Lab, Models) and iOS OperationBanner/MetricCard/StatTile inside stroked containers.",
+    "Hardcoded Color.WHITE literals remained in Android MainActivity.kt, BenchmarkShareCardRenderer.kt, and GallerySearchScreen.kt, plus hardcoded 0xFFE15E64 literals in VisionModelImportScreen.kt and G2dValidationScreen.kt.",
+    "iOS ContentView duplicated the TuiMa title with an inline .navigationTitle(\"TuiMa\") bar directly above the Hero 28pt wordmark and stacked ModelRow chips awkwardly via ViewThatFits(HStack, VStack)."
+  ],
+  "components": [
+    {
+      "library": "Project",
+      "component": "SSOT Light+Dark Zero-Green Semantic Token System (TuiMaTheme & iOS Palette)",
+      "source": "android-app/app/src/main/kotlin/ai/mobilecore/ui/TuiMaTheme.kt",
+      "version": "v2",
+      "mode": "adapted",
+      "mechanism": "Unified 4-tier slate canvas/surface tokens (background, surface, surfaceSubtle, divider), decoupled primaryFill/onPrimary button pair (Light #2563EB/#FFFFFF, Dark #60A5FA/#0B1220), and Arctic Cyan replacement for mint* slots (B > G >= R, dark cyan washes B - G = 18, dark amberWash #2C1E14) with WCAG AA/AAA contrast.",
+      "implementation": [
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/TuiMaTheme.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/TuiMaComponents.kt",
+        "ios-app/MobileCoreApp/ContentView.swift"
+      ],
+      "reason": "Eliminates dark/military green washes, fixes all 6 WCAG AA contrast failures across Light and Dark modes, and keeps Android/iOS surfaces visually unified while preserving legacy mint* aliases for backward compatibility."
+    },
+    {
+      "library": "Project",
+      "component": "3-Tier Max-Border-Depth=1 Containment & Hairline List Rows",
+      "source": "android-app/app/src/main/kotlin/ai/mobilecore/MainActivity.kt",
+      "version": "v2",
+      "mode": "adapted",
+      "mechanism": "Only Tier-1 outer surface cards draw a 1dp/1pt stroke (cardElevationDp = 0f). Nested tiles (miniListCard, MetricCard, StatTile, OperationBanner, G2dValidation cells) use borderless tonal fills (surfaceSubtle or *Wash), and grouped list rows use transparent ripple backgrounds separated by 0.5dp/0.5pt hairline dividers.",
+      "implementation": [
+        "android-app/app/src/main/kotlin/ai/mobilecore/MainActivity.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/OmniLifecycleScreen.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/GallerySearchScreen.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/VisionModelImportScreen.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/G2dValidationScreen.kt",
+        "ios-app/MobileCoreApp/ContentView.swift"
+      ],
+      "reason": "Removes box-in-box visual clutter on Settings/Lab, Models, Hero, and Lab sub-screens while keeping clear structural grouping in both Light and Dark modes."
+    },
+    {
+      "library": "Project",
+      "component": "Custom Wrapping Chip Layouts & 31-Model Capability Tags",
+      "source": "android-app/app/src/main/kotlin/ai/mobilecore/ui/PlaygroundPresenter.kt",
+      "version": "v2",
+      "mode": "adapted",
+      "mechanism": "Android uses a zero-Material custom ViewGroup (buildFlowChipRow) and surfaces Tools/JSON/Embed/Vision/Audio capability tags from PlaygroundPresenter.capabilityTagsFor(...) in monochrome chipNeutralBg pills. iOS replaces ViewThatFits(HStack, VStack) with WrappingChipLayout (SwiftUI Layout protocol) for zero-clipping wrapped metadata tags.",
+      "implementation": [
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/PlaygroundPresenter.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/MainActivity.kt",
+        "ios-app/MobileCoreApp/ContentView.swift"
+      ],
+      "reason": "Prevents badge clipping on narrow screens and Dynamic Type while keeping the 31-model catalog scannable without competing colored wash chips."
+    },
+    {
+      "library": "Project",
+      "component": "iOS Single-Header Chrome, PrimaryActionButtonStyle, Streaming Reply & Local API Card",
+      "source": "ios-app/MobileCoreApp/ContentView.swift",
+      "version": "v2",
+      "mode": "adapted",
+      "mechanism": "Retains .navigationTitle(\"TuiMa\") for VoiceOver/back-stack labels while hiding the duplicate bar via .toolbar(.hidden, for: .navigationBar); adds PrimaryActionButtonStyle for explicit enabled/disabled dark-mode contrast; enforces .monospacedDigit() on telemetry; adds streaming status pill, 1-tap Copy Reply (copyReply()), and compact 4-endpoint Local API card.",
+      "implementation": [
+        "ios-app/MobileCoreApp/ContentView.swift",
+        "ios-app/MobileCoreApp/MobileCoreApp.swift"
+      ],
+      "reason": "Removes the duplicated TuiMa title, fixes dark-mode disabled button readability, prevents live metric jitter, and surfaces all four v2 HTTP endpoints cleanly."
+    },
+    {
+      "library": "BoardUI",
+      "component": "Flat single-CTA dashboard density & tabular numeric alignment",
+      "source": "https://boardui.dev",
+      "version": null,
+      "mode": "reference",
+      "mechanism": "Single solid primary CTA per functional zone, quiet neutral tonal chips, hairline-divided metric ledgers, and tabular numerals (tnum / .monospacedDigit()) on performance readouts.",
+      "implementation": [
+        "android-app/app/src/main/kotlin/ai/mobilecore/MainActivity.kt",
+        "android-app/app/src/main/kotlin/ai/mobilecore/ui/BenchmarkShareCardRenderer.kt",
+        "ios-app/MobileCoreApp/ContentView.swift"
+      ],
+      "reason": "Provides calm engineering-tool hierarchy suited for benchmark telemetry and local model operations."
+    },
+    {
+      "library": "Project",
+      "component": "WCAG 2.1 Contrast & Perceptual Hue Dead-Zone Unit Test Gate",
+      "source": "android-app/app/src/test/kotlin/ai/mobilecore/ui/TuiMaThemeTest.kt",
+      "version": "v2",
+      "mode": "adapted",
+      "mechanism": "Automated JUnit checks asserting deepInk >= 7.0:1, ink >= 4.5:1, muted >= 4.2:1, accents >= 4.5:1, onPrimary/primaryFill >= 4.5:1, global hue exclusion H in [50,185], dark-wash hue exclusion H in [32,195] for L < 0.10, and dark cyan wash B - G >= 16.",
+      "implementation": [
+        "android-app/app/src/test/kotlin/ai/mobilecore/ui/TuiMaThemeTest.kt",
+        "android-app/app/src/test/kotlin/ai/mobilecore/ui/PlaygroundPresenterTest.kt"
+      ],
+      "reason": "Locks in contrast and zero-green invariants against future regressions during UI edits."
+    }
+  ],
+  "aesthetic_review": [
+    {
+      "dimension": "hierarchy",
+      "before": 1,
+      "after": 2,
+      "evidence": "Removed duplicate iOS navigation bar above Hero wordmark, flattened nested box-in-box borders across Android Settings/Lab/Models and iOS Hero/Metrics, and enforced one flat primary CTA per zone."
+    },
+    {
+      "dimension": "color_and_contrast",
+      "before": 0,
+      "after": 2,
+      "evidence": "Purged dark/military green mint washes (#11302B, #0F2624) and olive amberWash (#332812), switched to Arctic Cyan (B - G = 18), fixed 6 WCAG AA failures, and paired Dark primaryFill #60A5FA with #0B1220 onPrimary (7.36:1). Verified by TuiMaThemeTest and iOS Light+Dark simulator inspection."
+    },
+    {
+      "dimension": "typography_and_alignment",
+      "before": 1,
+      "after": 2,
+      "evidence": "Enforced tabular numerals (tnum / .monospacedDigit()) on benchmark scores, latencies, sizes, and telemetry tiles; middle-ellipsized file paths in VisionModelImport."
+    },
+    {
+      "dimension": "chip_and_badge_wrapping",
+      "before": 1,
+      "after": 2,
+      "evidence": "Replaced awkward iOS ViewThatFits stacking with WrappingChipLayout and added Android buildFlowChipRow for clean monochrome capability chips across the 31-model catalog."
+    }
+  ],
+  "verification": [
+    {
+      "check": "Android targeted UI & ModelManager unit tests (WCAG contrast, hue dead-zone, PlaygroundPresenter)",
+      "status": "PASS",
+      "evidence": "Gradle :app:testDebugUnitTest --tests \"ai.mobilecore.ui.*\" --tests \"ai.mobilecore.ModelManagerTest\" passed: 87 tests, 0 failures, 0 errors, 0 skipped (BUILD SUCCESSFUL in 55s)."
+    },
+    {
+      "check": "Android hardcoded Color.WHITE & legacy green literal audit across modified UI files",
+      "status": "PASS",
+      "evidence": "Static grep confirmed zero Color.WHITE/Color.BLACK or hardcoded #E15E64 literals remaining across MainActivity.kt, BenchmarkShareCardRenderer.kt, and all 4 Lab sub-screens; opaque TuiMaShareTheme.surface retained on share-card bitmap root."
+    },
+    {
+      "check": "iOS Simulator (iPhone Duo) & iphoneos unsigned Debug builds",
+      "status": "PASS",
+      "evidence": "Both iphonesimulator (arm64, iPhone Duo) and generic/platform=iOS (CODE_SIGNING_ALLOWED=NO) reported ** BUILD SUCCEEDED **."
+    },
+    {
+      "check": "iOS Light & Dark Mode visual inspection on iPhone Duo Simulator",
+      "status": "PASS",
+      "evidence": "Inspected Light and Dark full-window screenshots on iPhone Duo Simulator (6160AE0A-B08A-4A29-B9F5-0F7839BAC46C): confirmed single TuiMa header, zero dark/military green, crisp Arctic Cyan badges, solid primary CTA, and legible disabled ControlTile."
+    },
+    {
+      "check": "Android Emulator multi-tab Light & Dark Mode screenshot verification (openbot_api35)",
+      "status": "NOT_RUN",
+      "evidence": "Pending independent qa-screenshots emulator capture run; not yet verified in this record."
+    },
+    {
+      "check": "Full Android Gradle lint & assembleDebug verification",
+      "status": "NOT_RUN",
+      "evidence": "Pending independent verifier-android full suite execution; not yet verified in this record."
+    },
+    {
+      "check": "Physical Android/iOS device visual & performance QA",
+      "status": "NOT_RUN",
+      "evidence": "No physical devices connected during this iteration."
+    }
+  ],
+  "limitations": [
+    "Gemini 4 Roundtable blueprint (roundtable-20261224-091530-17224d) executed on agy_subscription (account harzva, quota 98%, $0.00 API credit consumed) after API accounts returned 429/402; argon seat mapped to same-tier gemini-4-carbon-high on agy.",
+    "Native generationId + stream-drain hardening during model switches/deletes is tracked separately from this UI-focused iteration; UI guards disable Load/Delete during active streaming.",
+    "Physical-device OLED color rendering and Dynamic Type AX2-AX5 stress tests remain unverified until physical devices are attached."
+  ]
+}

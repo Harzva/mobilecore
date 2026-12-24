@@ -15,10 +15,19 @@ import kotlin.math.min
 internal object Palette {
     val background get() = TuiMaTheme.background
     val surface get() = TuiMaTheme.surface
+    val surfaceSubtle get() = TuiMaTheme.surfaceSubtle
     val deepInk get() = TuiMaTheme.deepInk
     val ink get() = TuiMaTheme.ink
     val muted get() = TuiMaTheme.muted
     val stroke get() = TuiMaTheme.stroke
+    val divider get() = TuiMaTheme.divider
+    val chipNeutralBg get() = TuiMaTheme.chipNeutralBg
+    val primaryFill get() = TuiMaTheme.primaryFill
+    val onPrimary get() = TuiMaTheme.onPrimary
+    val cyan get() = TuiMaTheme.cyan
+    val cyanBright get() = TuiMaTheme.cyanBright
+    val cyanPale get() = TuiMaTheme.cyanPale
+    val cyanWash get() = TuiMaTheme.cyanWash
     val mint get() = TuiMaTheme.mint
     val mintDark get() = TuiMaTheme.mintDark
     val mintPale get() = TuiMaTheme.mintPale
@@ -37,12 +46,12 @@ internal object Palette {
 /** Allocation-free circular progress primitive used by the benchmark screen. */
 class TuiMaCircularProgressView(context: Context) : View(context) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x197A89A2
+        color = if (TuiMaTheme.isDark) 0x4094A3B8.toInt() else 0x2464748B.toInt()
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = TuiMaTheme.mintDark
+        color = TuiMaTheme.cyan
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -57,6 +66,8 @@ class TuiMaCircularProgressView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        trackPaint.color = if (TuiMaTheme.isDark) 0x4094A3B8.toInt() else 0x2464748B.toInt()
+        progressPaint.color = TuiMaTheme.cyan
         val stroke = min(width, height) * 0.085f
         trackPaint.strokeWidth = stroke
         progressPaint.strokeWidth = stroke
@@ -95,7 +106,7 @@ internal class PushBoxMarkView(context: Context) : View(context) {
     }
 
     private fun drawMotionLines(canvas: Canvas, w: Float, h: Float) {
-        strokePaint.color = Color.argb(120, 119, 222, 201)
+        strokePaint.color = Color.argb(120, 56, 189, 248)
         strokePaint.strokeWidth = h * 0.035f
         canvas.drawLine(w * 0.02f, h * 0.44f, w * 0.18f, h * 0.44f, strokePaint)
         canvas.drawLine(w * 0.00f, h * 0.57f, w * 0.16f, h * 0.57f, strokePaint)
@@ -109,8 +120,8 @@ internal class PushBoxMarkView(context: Context) : View(context) {
             body.top,
             body.right,
             body.bottom,
-            0xFF7EE6C1.toInt(),
-            0xFF43D1E8.toInt(),
+            0xFF22D3EE.toInt(),
+            0xFF38BDF8.toInt(),
             Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(body, w * 0.16f, w * 0.16f, paint)
@@ -125,13 +136,13 @@ internal class PushBoxMarkView(context: Context) : View(context) {
         strokePaint.strokeWidth = w * 0.013f
         canvas.drawArc(RectF(w * 0.28f, h * 0.54f, w * 0.36f, h * 0.62f), 25f, 130f, false, strokePaint)
 
-        strokePaint.color = 0xFF42C7BD.toInt()
+        strokePaint.color = 0xFF0EA5E9.toInt()
         strokePaint.strokeWidth = w * 0.05f
         canvas.drawLine(w * 0.38f, h * 0.54f, w * 0.61f, h * 0.49f, strokePaint)
 
         strokePaint.strokeWidth = w * 0.022f
         canvas.drawLine(w * 0.28f, h * 0.34f, w * 0.30f, h * 0.24f, strokePaint)
-        paint.color = 0xFF63DCC2.toInt()
+        paint.color = 0xFF38BDF8.toInt()
         canvas.drawOval(RectF(w * 0.28f, h * 0.20f, w * 0.36f, h * 0.28f), paint)
     }
 
@@ -196,7 +207,8 @@ internal class IconBadgeView(
         val w = width.toFloat()
         val h = height.toFloat()
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(30, Color.red(accent), Color.green(accent), Color.blue(accent))
+        val badgeAlpha = if (TuiMaTheme.isDark) 46 else 30
+        paint.color = Color.argb(badgeAlpha, Color.red(accent), Color.green(accent), Color.blue(accent))
         canvas.drawRoundRect(RectF(0f, 0f, w, h), w * 0.28f, w * 0.28f, paint)
         strokePaint.color = accent
         strokePaint.strokeWidth = w * 0.08f

@@ -7,6 +7,7 @@ import ai.mobilecore.g2d.G2dRoute
 import ai.mobilecore.g2d.G2dVariant
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -594,7 +595,7 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         return LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = rounded(tint(accent, 0.08f), tint(accent, 0.45f), 16f)
+            background = rounded(Palette.surface, tint(accent, 0.45f), TuiMaTheme.cardRadiusDp)
 
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -606,6 +607,7 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
             addView(text(model.statusDetail, 13f, Palette.ink))
             addView(space(12))
             addView(metaRow("数据集", model.datasetLabel))
+            addView(thinDivider())
             addView(metaRow("样本数", model.sampleCountLabel))
 
             model.progressPercent?.let { percent ->
@@ -617,11 +619,13 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
                 ).apply {
                     progress = percent
                     progressTintList = ColorStateList.valueOf(accent)
-                    progressBackgroundTintList = ColorStateList.valueOf(Palette.stroke)
+                    progressBackgroundTintList = ColorStateList.valueOf(Palette.surfaceSubtle)
                     contentDescription = "G2D 端侧验证进度 $percent%"
                 }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)))
                 addView(space(5))
-                addView(text(model.progressLabel.orEmpty(), 12f, Palette.muted))
+                addView(text(model.progressLabel.orEmpty(), 12f, Palette.muted).apply {
+                    fontFeatureSettings = "tnum"
+                })
             }
 
             addView(space(13))
@@ -636,16 +640,16 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         when (model.state) {
             G2dValidationRunState.RUNNING -> addView(
-                actionButton("取消验证", enabled = model.canCancel, destructive = true, callbacks.onCancel),
+                actionButton("取消验证", enabled = model.canCancel, destructive = true, isPrimary = false, callbacks.onCancel),
                 LayoutParams(0, dp(TuiMaTheme.minimumTouchTargetDp), 1f),
             )
             G2dValidationRunState.COMPLETED -> {
                 addView(
-                    actionButton(model.primaryActionLabel, model.canStart, false, callbacks.onStart),
+                    actionButton(model.primaryActionLabel, model.canStart, destructive = false, isPrimary = !model.canExport, callbacks.onStart),
                     LayoutParams(0, dp(TuiMaTheme.minimumTouchTargetDp), 1f),
                 )
                 addView(
-                    actionButton("导出实测报告", model.canExport, false, callbacks.onExport),
+                    actionButton("导出实测报告", model.canExport, destructive = false, isPrimary = model.canExport, callbacks.onExport),
                     LayoutParams(0, dp(TuiMaTheme.minimumTouchTargetDp), 1f).apply {
                         marginStart = dp(8)
                     },
@@ -653,7 +657,7 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
             }
             G2dValidationRunState.READY,
             G2dValidationRunState.FAILED -> addView(
-                actionButton(model.primaryActionLabel, model.canStart, false, callbacks.onStart),
+                actionButton(model.primaryActionLabel, model.canStart, destructive = false, isPrimary = true, callbacks.onStart),
                 LayoutParams(0, dp(TuiMaTheme.minimumTouchTargetDp), 1f),
             )
         }
@@ -663,8 +667,8 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = rounded(Palette.surface, Palette.stroke, 16f)
-            elevation = dp(1).toFloat()
+            background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
+            elevation = dp(TuiMaTheme.cardElevationDp).toFloat()
 
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -717,11 +721,13 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
     private fun heroMetric(label: String, value: String): View = LinearLayout(context).apply {
         orientation = VERTICAL
         setPadding(dp(11), dp(10), dp(11), dp(10))
-        background = rounded(Palette.mintWash, Palette.mint, 12f)
+        background = rounded(Palette.cyanWash, Color.TRANSPARENT, 10f)
         addView(text(label, 11f, Palette.muted, Typeface.BOLD))
         addView(space(3))
         addView(text(value, if (value == G2dValidationPresenter.WAITING_FOR_MEASUREMENT) 13f else 17f,
-            Palette.deepInk, Typeface.BOLD))
+            Palette.deepInk, Typeface.BOLD).apply {
+            fontFeatureSettings = "tnum"
+        })
     }
 
     private fun routeRow(model: G2dValidationExperimentUiModel): View =
@@ -744,12 +750,13 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         orientation = VERTICAL
         gravity = Gravity.CENTER
         setPadding(dp(6), dp(8), dp(6), dp(8))
-        background = rounded(Palette.blueWash, Palette.stroke, 10f)
+        background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
         addView(text("Route $label", 10f, Palette.muted, Typeface.BOLD).apply {
             gravity = Gravity.CENTER
         })
         addView(text(value, if (value.length > 8) 10f else 13f, Palette.deepInk, Typeface.BOLD).apply {
             gravity = Gravity.CENTER
+            fontFeatureSettings = "tnum"
             setPadding(0, dp(2), 0, 0)
         })
     }
@@ -783,16 +790,18 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
     private fun metricCell(label: String, value: String): View = LinearLayout(context).apply {
         orientation = VERTICAL
         setPadding(dp(10), dp(9), dp(10), dp(9))
-        background = rounded(Palette.background, Palette.stroke, 10f)
+        background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
         addView(text(label, 10f, Palette.muted, Typeface.BOLD))
         addView(space(2))
-        addView(text(value, if (value.length > 12) 11f else 13f, Palette.ink, Typeface.BOLD))
+        addView(text(value, if (value.length > 12) 11f else 13f, Palette.ink, Typeface.BOLD).apply {
+            fontFeatureSettings = "tnum"
+        })
     }
 
     private fun honestyNote(): View = LinearLayout(context).apply {
         orientation = VERTICAL
         setPadding(dp(14), dp(13), dp(14), dp(13))
-        background = rounded(Palette.lavenderWash, Palette.lavender, 14f)
+        background = rounded(Palette.lavenderWash, Color.TRANSPARENT, TuiMaTheme.cardRadiusDp)
         addView(text("实测原则", 13f, Palette.deepInk, Typeface.BOLD))
         addView(space(4))
         addView(text(
@@ -802,14 +811,24 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         ))
     }
 
+    private fun thinDivider(): View = View(context).apply {
+        setBackgroundColor(Palette.divider)
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            maxOf(1, dp(0.5f)),
+        )
+    }
+
     private fun metaRow(label: String, value: String): View = LinearLayout(context).apply {
         gravity = Gravity.TOP
-        setPadding(0, dp(2), 0, dp(2))
+        setPadding(0, dp(4), 0, dp(4))
         addView(text(label, 12f, Palette.muted, Typeface.BOLD), LayoutParams(
-            dp(58),
+            dp(64),
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
-        addView(text(value, 12f, Palette.ink), LayoutParams(
+        addView(text(value, 12f, Palette.ink).apply {
+            fontFeatureSettings = "tnum"
+        }, LayoutParams(
             0,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             1f,
@@ -829,20 +848,20 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
     ).apply {
         gravity = Gravity.CENTER
         setPadding(dp(9), dp(5), dp(9), dp(5))
-        background = rounded(tint(accent, 0.10f), tint(accent, 0.42f), 99f)
+        background = rounded(tint(accent, 0.14f), Color.TRANSPARENT, 99f)
     }
 
     private fun measurementPill(hasData: Boolean): TextView = text(
         if (hasData) "已有实测" else G2dValidationPresenter.WAITING_FOR_MEASUREMENT,
         10f,
-        if (hasData) Palette.mintDark else Palette.muted,
+        if (hasData) Palette.cyan else Palette.muted,
         Typeface.BOLD,
     ).apply {
         gravity = Gravity.CENTER
         setPadding(dp(8), dp(5), dp(8), dp(5))
         background = rounded(
-            if (hasData) Palette.mintPale else Palette.background,
-            if (hasData) Palette.mint else Palette.stroke,
+            if (hasData) Palette.cyanPale else Palette.surfaceSubtle,
+            Color.TRANSPARENT,
             99f,
         )
     }
@@ -851,6 +870,7 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         label: String,
         enabled: Boolean,
         destructive: Boolean,
+        isPrimary: Boolean,
         onClick: () -> Unit,
     ): Button = Button(context).apply {
         text = label
@@ -858,13 +878,16 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         isAllCaps = false
         isEnabled = enabled
         typeface = Typeface.DEFAULT_BOLD
-        val accent = if (destructive) ERROR_COLOR else Palette.mintDark
-        setTextColor(if (enabled) accent else Palette.muted)
-        background = rounded(
-            if (enabled) tint(accent, 0.11f) else Palette.background,
-            if (enabled) tint(accent, 0.52f) else Palette.stroke,
-            14f,
-        )
+        backgroundTintList = null
+        stateListAnimator = null
+        val (bg, fg) = when {
+            !enabled -> Palette.surfaceSubtle to Palette.muted
+            destructive -> Palette.dangerWash to Palette.danger
+            isPrimary -> Palette.primaryFill to Palette.onPrimary
+            else -> Palette.surfaceSubtle to Palette.deepInk
+        }
+        setTextColor(fg)
+        background = rounded(bg, Color.TRANSPARENT, 12f)
         contentDescription = label
         setOnClickListener { if (isEnabled) onClick() }
     }
@@ -872,8 +895,8 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
     private fun stateColor(state: G2dValidationRunState): Int = when (state) {
         G2dValidationRunState.READY -> Palette.blue
         G2dValidationRunState.RUNNING -> Palette.sky
-        G2dValidationRunState.COMPLETED -> Palette.mintDark
-        G2dValidationRunState.FAILED -> ERROR_COLOR
+        G2dValidationRunState.COMPLETED -> Palette.cyan
+        G2dValidationRunState.FAILED -> Palette.danger
     }
 
     private fun text(
@@ -893,7 +916,7 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(fill)
-            setStroke(dp(1), stroke)
+            if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
             cornerRadius = dp(radiusDp).toFloat()
         }
 
@@ -906,10 +929,6 @@ class G2dValidationScreen(context: Context) : LinearLayout(context) {
         layoutParams = LayoutParams(1, dp(heightDp))
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
-
-    companion object {
-        private val ERROR_COLOR = 0xFFE15E64.toInt()
-    }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 }

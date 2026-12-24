@@ -47,6 +47,7 @@ data class PlaygroundEntryUiModel(
     val primaryActionLabel: String,
     val primaryActionEnabled: Boolean,
     val canUninstall: Boolean,
+    val capabilityTags: List<String> = emptyList(),
 )
 
 object PlaygroundPresenter {
@@ -57,12 +58,53 @@ object PlaygroundPresenter {
         "PERFORMANCE_VALIDATED",
     )
 
+    // Exact catalog-v1.json entries declaring supports_tool_calling=true & supports_structured_outputs=true.
+    private val catalogToolCallingIds = setOf(
+        "granite-4.0-micro-q4-k-m-official",
+        "lfm2.5-1.2b-instruct-q4-k-m-official",
+        "qwen3.5-2b-q4-k-m-unsloth",
+        "qwen3.5-4b-q4-k-m-unsloth",
+    )
+    private val catalogStructuredOutputIds = setOf(
+        "granite-4.0-micro-q4-k-m-official",
+        "lfm2.5-1.2b-instruct-q4-k-m-official",
+        "qwen3.5-2b-q4-k-m-unsloth",
+        "qwen3.5-4b-q4-k-m-unsloth",
+    )
+
+    fun capabilityTagsFor(
+        entry: PlaygroundCatalogEntry,
+        supportsToolCalling: Boolean? = null,
+        supportsStructuredOutputs: Boolean? = null,
+        supportsEmbeddings: Boolean? = null,
+    ): List<String> = buildList {
+        val hasTools = supportsToolCalling ?: (entry.id in catalogToolCallingIds)
+        val hasJson = supportsStructuredOutputs ?: (entry.id in catalogStructuredOutputIds)
+        val hasEmbed = supportsEmbeddings ?: (
+            entry.declaredCapabilities.outputs.any { it.equals("embedding", ignoreCase = true) } ||
+                entry.verifiedCapabilities.outputs.any { it.equals("embedding", ignoreCase = true) }
+            )
+        val hasVision = entry.declaredCapabilities.inputs.any { it.equals("image", ignoreCase = true) } ||
+            entry.verifiedCapabilities.inputs.any { it.equals("image", ignoreCase = true) }
+        val hasAudio = entry.declaredCapabilities.inputs.any { it.equals("audio", ignoreCase = true) } ||
+            entry.verifiedCapabilities.inputs.any { it.equals("audio", ignoreCase = true) }
+
+        if (hasTools) add("Tools")
+        if (hasJson) add("JSON")
+        if (hasEmbed) add("Embed")
+        if (hasVision) add("Vision")
+        if (hasAudio) add("Audio")
+    }
+
     fun present(
         entry: PlaygroundCatalogEntry,
         localFileNames: Set<String>,
         activeModelPath: String?,
         managedPrimaryModelPath: String? = null,
         installSnapshot: PlaygroundInstallSnapshot? = null,
+        supportsToolCalling: Boolean? = null,
+        supportsStructuredOutputs: Boolean? = null,
+        supportsEmbeddings: Boolean? = null,
     ): PlaygroundEntryUiModel {
         val required = entry.requiredArtifactNames
         val present = required.count { candidate -> localFileNames.any { it.equals(candidate, ignoreCase = true) } }
@@ -246,6 +288,12 @@ object PlaygroundPresenter {
                 PlaygroundLocalPhase.LOAD_FAILED,
                 PlaygroundLocalPhase.LOADED,
                 PlaygroundLocalPhase.UNINSTALL_FAILED,
+            ),
+            capabilityTags = capabilityTagsFor(
+                entry = entry,
+                supportsToolCalling = supportsToolCalling,
+                supportsStructuredOutputs = supportsStructuredOutputs,
+                supportsEmbeddings = supportsEmbeddings,
             ),
         )
     }

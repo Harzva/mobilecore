@@ -1692,8 +1692,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             badges.forEachIndexed { index, badge ->
-                val fg = if (badge.enabled) Palette.mintDark else Palette.muted
-                val bg = if (badge.enabled) tint(Palette.mintDark, 0.12f) else tint(Palette.muted, 0.09f)
+                val fg = if (badge.enabled) Palette.cyan else Palette.muted
+                val bg = if (badge.enabled) Palette.cyanPale else Palette.surfaceSubtle
                 val pill = TextView(context).apply {
                     text = if (badge.enabled) "✓ ${badge.label}" else badge.label
                     textSize = 10.5f
@@ -1755,7 +1755,10 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
-            addView(autoSizeSingleLineLabel(value, 13f, 9f, accent, Typeface.BOLD).apply { gravity = Gravity.CENTER })
+            addView(autoSizeSingleLineLabel(value, 13f, 9f, accent, Typeface.BOLD).apply {
+                gravity = Gravity.CENTER
+                fontFeatureSettings = "tnum"
+            })
             addView(space(3))
             addView(label(title, 9.7f, Palette.muted, Typeface.NORMAL).apply { gravity = Gravity.CENTER; maxLines = 1 })
             contentDescription = "$title，$value"
@@ -2115,14 +2118,14 @@ class MainActivity : Activity() {
                 roundedGradient(
                     intArrayOf(
                         Palette.surface,
-                        mixColor(Palette.surface, accent, if (TuiMaTheme.isDark) 0.075f else 0.045f),
+                        mixColor(Palette.surface, accent, if (TuiMaTheme.isDark) 0.06f else 0.035f),
                     ),
                     TuiMaTheme.cardRadiusDp,
-                )
+                ).apply { setStroke(max(1, dp(1)), Palette.stroke) }
             } else {
-                rounded(Palette.surface, tint(Palette.stroke, 0.48f), TuiMaTheme.cardRadiusDp)
+                rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
             }
-            elevation = dp(1).toFloat()
+            elevation = dp(TuiMaTheme.cardElevationDp.roundToInt()).toFloat()
             setPadding(dp(15), dp(16), dp(15), dp(15))
             block()
         }
@@ -2508,10 +2511,14 @@ class MainActivity : Activity() {
             addView(space(8))
             addView(label("${model.attributionLabel} · ${entry.source.license} · ${entry.source.revision.take(8)}", 11.2f, Palette.muted, Typeface.NORMAL).apply { maxLines = 3 })
             addView(space(7))
-            addView(label(entry.summary, 11.8f, tint(Palette.ink, 0.72f), Typeface.NORMAL).apply {
+            addView(label(entry.summary, 11.8f, tint(Palette.ink, 0.78f), Typeface.NORMAL).apply {
                 maxLines = 4
                 setLineSpacing(dp(2).toFloat(), 1f)
             })
+            if (model.capabilityTags.isNotEmpty()) {
+                addView(space(9))
+                addView(buildFlowChipRow(model.capabilityTags))
+            }
             addView(space(10))
             addView(readinessRow("声明能力", "$declaredInputs → $declaredOutputs", false, Palette.muted))
             addView(thinDivider())
@@ -2582,6 +2589,76 @@ class MainActivity : Activity() {
                 model.distributionLabel,
                 model.localStatusLabel,
             ).joinToString("，")
+        }
+    }
+
+    private fun buildFlowChipRow(tags: List<String>): View {
+        val hGap = dp(6)
+        val vGap = dp(6)
+        return object : ViewGroup(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+                val childWidthSpec = if (maxWidth > 0) MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                val childHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                var lineWidth = 0
+                var lineHeight = 0
+                var totalHeight = paddingTop + paddingBottom
+                var widestLine = 0
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    if (child.visibility == View.GONE) continue
+                    child.measure(childWidthSpec, childHeightSpec)
+                    val cw = child.measuredWidth
+                    val ch = child.measuredHeight
+                    if (lineWidth > 0 && maxWidth > 0 && lineWidth + hGap + cw > maxWidth) {
+                        totalHeight += lineHeight + vGap
+                        widestLine = max(widestLine, lineWidth)
+                        lineWidth = cw
+                        lineHeight = ch
+                    } else {
+                        lineWidth = if (lineWidth == 0) cw else lineWidth + hGap + cw
+                        lineHeight = max(lineHeight, ch)
+                    }
+                }
+                totalHeight += lineHeight
+                widestLine = max(widestLine, lineWidth)
+                setMeasuredDimension(
+                    resolveSize(widestLine + paddingLeft + paddingRight, widthMeasureSpec),
+                    resolveSize(totalHeight, heightMeasureSpec),
+                )
+            }
+
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                val maxWidth = (r - l) - paddingLeft - paddingRight
+                var x = paddingLeft
+                var y = paddingTop
+                var lineHeight = 0
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    if (child.visibility == View.GONE) continue
+                    val cw = child.measuredWidth
+                    val ch = child.measuredHeight
+                    if (x > paddingLeft && x + cw > paddingLeft + maxWidth) {
+                        x = paddingLeft
+                        y += lineHeight + vGap
+                        lineHeight = 0
+                    }
+                    child.layout(x, y, x + cw, y + ch)
+                    x += cw + hGap
+                    lineHeight = max(lineHeight, ch)
+                }
+            }
+        }.apply {
+            tags.forEach { tag ->
+                addView(
+                    label(tag, 10.5f, Palette.ink, Typeface.BOLD).apply {
+                        setPadding(dp(9), dp(4), dp(9), dp(4))
+                        background = rounded(Palette.chipNeutralBg, Color.TRANSPARENT, 6f)
+                        maxLines = 1
+                    },
+                    ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                )
+            }
         }
     }
 
@@ -3685,7 +3762,7 @@ class MainActivity : Activity() {
     }
 
     private fun benchmarkProfileOption(profile: BenchmarkProfile, selected: Boolean, disabled: Boolean): View {
-        val accent = if (selected) Palette.mintDark else Palette.muted
+        val accent = if (selected) Palette.cyan else Palette.muted
         val caption = when (profile) {
             BenchmarkProfile.QUICK -> "预览"
             BenchmarkProfile.STANDARD -> "3 次 · 可入榜"
@@ -3698,9 +3775,9 @@ class MainActivity : Activity() {
             setPadding(dp(5), dp(10), dp(5), dp(10))
             background = ripple(
                 rounded(
-                    if (selected) Palette.mintPale else mixColor(Palette.surface, Palette.muted, 0.025f),
-                    if (selected) tint(accent, 0.44f) else Color.TRANSPARENT,
-                    7f,
+                    if (selected) Palette.cyanPale else Palette.surfaceSubtle,
+                    Color.TRANSPARENT,
+                    8f,
                 ),
                 accent
             )
@@ -3742,7 +3819,10 @@ class MainActivity : Activity() {
                         addView(
                             FrameLayout(context).apply {
                                 addView(TuiMaCircularProgressView(context).apply { progress = screen.progressPercent }, FrameLayout.LayoutParams(dp(96), dp(96)))
-                                addView(label("${screen.progressPercent}%", 18f, Palette.deepInk, Typeface.BOLD).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(dp(96), dp(96)))
+                                addView(label("${screen.progressPercent}%", 18f, Palette.deepInk, Typeface.BOLD).apply {
+                                    gravity = Gravity.CENTER
+                                    fontFeatureSettings = "tnum"
+                                }, FrameLayout.LayoutParams(dp(96), dp(96)))
                             },
                             LinearLayout.LayoutParams(dp(96), dp(96)).apply { marginEnd = dp(14) }
                         )
@@ -3802,9 +3882,10 @@ class MainActivity : Activity() {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         addView(
-                            label(if (activeStep > index) "✓" else "${index + 1}", 11f, if (reached) Palette.background else Palette.muted, Typeface.BOLD).apply {
+                            label(if (activeStep > index) "✓" else "${index + 1}", 11f, if (reached) Palette.onPrimary else Palette.muted, Typeface.BOLD).apply {
                                 gravity = Gravity.CENTER
-                                background = rounded(if (reached) Palette.mint else tint(Palette.muted, 0.10f), tint(accent, 0.28f), 14f)
+                                fontFeatureSettings = "tnum"
+                                background = rounded(if (reached) Palette.primaryFill else Palette.surfaceSubtle, Color.TRANSPARENT, 14f)
                             },
                             LinearLayout.LayoutParams(dp(28), dp(28))
                         )
@@ -3824,8 +3905,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             minimumHeight = dp(64)
             setPadding(dp(4), dp(8), dp(4), dp(8))
-            background = rounded(tint(Palette.surface, 0.76f), tint(Palette.sky, 0.18f), 11f)
-            addView(label(value, 11.5f, Palette.ink, Typeface.BOLD).apply { maxLines = 1 })
+            background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
+            addView(label(value, 11.5f, Palette.deepInk, Typeface.BOLD).apply {
+                maxLines = 1
+                fontFeatureSettings = "tnum"
+            })
             addView(space(3))
             addView(label(title, 10f, Palette.muted, Typeface.NORMAL))
             contentDescription = "$title，$value"
@@ -3874,15 +3958,15 @@ class MainActivity : Activity() {
         val caps = currentRuntimeCapabilities(probeDeviceProfile().backend)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.surface, Palette.stroke, 18f)
-            elevation = dp(2).toFloat()
+            background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
+            elevation = dp(TuiMaTheme.cardElevationDp.roundToInt()).toFloat()
             setPadding(dp(16), dp(16), dp(16), dp(14))
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(IconBadgeView(context, "cloud", Palette.blue), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
                     addView(label("本机接口", 14f, tint(Palette.ink, 0.86f), Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(chip(label(caps.acceleratorLabel, 11f, Palette.mintDark, Typeface.BOLD), Palette.mintPale, Palette.mint))
+                    addView(chip(label(caps.acceleratorLabel, 11f, Palette.cyan, Typeface.BOLD), Palette.cyanPale, Color.TRANSPARENT))
                 }
             )
             addView(space(10))
@@ -4097,12 +4181,8 @@ class MainActivity : Activity() {
     )
 
     private fun buildSettingsCard(): View {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.surface, Palette.stroke, 18f)
-            elevation = dp(2).toFloat()
-            setPadding(dp(16), dp(16), dp(16), dp(14))
-            addView(modelRow("本机处理", "跑分与模型推理默认在手机内完成", "私密", Palette.mint))
+        return surfaceCard(Palette.sky) {
+            addView(modelRow("本机处理", "跑分与模型推理默认在手机内完成", "私密", Palette.cyan))
             addView(thinDivider())
             addView(modelRow("模型目录", "应用私有模型库，支持 GGUF 导入和下载", "文件", Palette.sky))
             addView(thinDivider())
@@ -4125,7 +4205,7 @@ class MainActivity : Activity() {
         return surfaceCard(Palette.sky) {
             val links = listOf(
                 LabLink("本地多模态", "Omni 授权、预检与双 artifact 管理", "实验", "chip", Palette.lavender, AppTab.OMNI),
-                LabLink("本地相册搜索", "CLIP 本地召回 · G2D 复核待接入", "产品", "image", Palette.mint, AppTab.GALLERY),
+                LabLink("本地相册搜索", "CLIP 本地召回 · G2D 复核待接入", "产品", "image", Palette.cyan, AppTab.GALLERY),
                 LabLink("G2D 端侧验证", "Oxford-Pets 五种策略实测", "论文", "chip", Palette.lavender, AppTab.G2D_LAB),
                 LabLink("视觉模型管理", "YOLO、CLIP 与小型 VLM", "模型", "cube", Palette.sky, AppTab.VISION_MODELS),
                 LabLink("视觉识别", "OCR 与轻量视觉探针", "实验", "image", Palette.lavender, AppTab.VISION),
@@ -4133,7 +4213,7 @@ class MainActivity : Activity() {
             )
             links.forEachIndexed { index, link ->
                 addView(miniListCard(link.title, link.subtitle, link.badge, link.icon, link.accent) { setTab(link.tab) })
-                if (index != links.lastIndex) addView(space(10))
+                if (index != links.lastIndex) addView(thinDivider())
             }
         }
     }
@@ -4175,10 +4255,14 @@ class MainActivity : Activity() {
                     addView(space(9))
                     addView(autoSizeSingleLineLabel(formatHeadlineScore(snapshot.headlineScore), 48f, 28f, Palette.blue, Typeface.BOLD).apply {
                         gravity = Gravity.CENTER
+                        fontFeatureSettings = "tnum"
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                     addView(label("TuiMa", 16f, Palette.deepInk, Typeface.BOLD).apply { gravity = Gravity.CENTER })
                     addView(space(7))
-                    addView(label("标准分 ${snapshot.canonicalScore} / 1000", 14f, Palette.mintDark, Typeface.BOLD).apply { gravity = Gravity.CENTER })
+                    addView(label("标准分 ${snapshot.canonicalScore} / 1000", 14f, Palette.cyan, Typeface.BOLD).apply {
+                        gravity = Gravity.CENTER
+                        fontFeatureSettings = "tnum"
+                    })
                     addView(space(10))
                     addView(
                         chip(
@@ -4207,7 +4291,7 @@ class MainActivity : Activity() {
             addView(label("五维表现", 14f, Palette.ink, Typeface.BOLD))
             addView(space(12))
             snapshot.dimensions.forEachIndexed { index, dimension ->
-                val accent = listOf(Palette.mint, Palette.sky, Palette.lavender, Palette.blue, Palette.mintDark)[index]
+                val accent = listOf(Palette.cyan, Palette.sky, Palette.lavender, Palette.blue, Palette.cyan)[index % 5]
                 addView(scoreDimensionRow(dimension.label, dimension.value, dimension.maximum, accent))
                 if (index != snapshot.dimensions.lastIndex) addView(space(10))
             }
@@ -4259,7 +4343,7 @@ class MainActivity : Activity() {
         if (comparison == null) {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(tint(Palette.lavender, 0.06f), tint(Palette.lavender, 0.18f), 13f)
+                background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
                 setPadding(dp(13), dp(12), dp(13), dp(12))
                 addView(label("与上次相比", 13.5f, Palette.ink, Typeface.BOLD))
                 addView(space(4))
@@ -4271,7 +4355,7 @@ class MainActivity : Activity() {
             ?: "$comparisonTitle ${formatSignedInt(comparison.canonicalDelta)} 分"
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(tint(Palette.lavender, 0.07f), tint(Palette.lavender, 0.20f), 13f)
+            background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
             setPadding(dp(13), dp(12), dp(13), dp(12))
             addView(label(headline, 14f, Palette.deepInk, Typeface.BOLD))
             addView(space(9))
@@ -4349,7 +4433,10 @@ class MainActivity : Activity() {
     private fun comparisonValueCell(caption: String, value: String, color: Int): View {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(autoSizeSingleLineLabel(value, 11f, 8f, color, Typeface.BOLD).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(autoSizeSingleLineLabel(value, 11f, 8f, color, Typeface.BOLD).apply {
+                gravity = Gravity.END
+                fontFeatureSettings = "tnum"
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(space(3))
             addView(label(caption, 9.5f, Palette.muted, Typeface.NORMAL).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -4371,7 +4458,7 @@ class MainActivity : Activity() {
             addView(
                 LinearLayout(context).apply {
                     addView(label(title, 13.5f, Palette.ink, Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(label("$value / $maximum", 13f, accent, Typeface.BOLD))
+                    addView(label("$value / $maximum", 13f, accent, Typeface.BOLD).apply { fontFeatureSettings = "tnum" })
                 }
             )
             addView(space(6))
@@ -4394,8 +4481,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             minimumHeight = dp(72)
             setPadding(dp(5), dp(9), dp(5), dp(9))
-            background = rounded(tint(Palette.sky, 0.08f), tint(Palette.sky, 0.20f), 7f)
-            addView(autoSizeSingleLineLabel(value, 12.5f, 9f, Palette.ink, Typeface.BOLD).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
+            addView(autoSizeSingleLineLabel(value, 12.5f, 9f, Palette.deepInk, Typeface.BOLD).apply {
+                gravity = Gravity.CENTER
+                fontFeatureSettings = "tnum"
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(space(3))
             addView(label(title, 10.5f, Palette.muted, Typeface.NORMAL))
             contentDescription = "$title，$value"
@@ -4416,7 +4506,7 @@ class MainActivity : Activity() {
                 for (index in 0 until data.length()) {
                     val report = data.optJSONObject(index) ?: continue
                     addView(buildBenchmarkHistoryRow(report))
-                    if (index < data.length() - 1) addView(space(8))
+                    if (index < data.length() - 1) addView(thinDivider())
                 }
             }
         }
@@ -4439,7 +4529,7 @@ class MainActivity : Activity() {
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(tint(Palette.blue, 0.07f), tint(Palette.blue, 0.20f), 13f)
+            background = rounded(Palette.surfaceSubtle, Color.TRANSPARENT, 10f)
             setPadding(dp(13), dp(12), dp(13), dp(12))
             addView(label("两次成绩对比", 13.5f, Palette.ink, Typeface.BOLD))
             addView(space(4))
@@ -4488,20 +4578,21 @@ class MainActivity : Activity() {
         } else {
             "${report.optString("failure_kind", "测试未完成")} · 已完成 ${summary.optInt("completed_runs")}/${summary.optInt("measured_runs")}"
         }
-        val accent = if (valid) Palette.mint else Palette.lavender
+        val accent = if (valid) Palette.cyan else Palette.lavender
         val selected = report.optString("run_id") == selectedResultRunId
         val comparisonBaseline = report.optString("run_id") == comparisonBaselineRunId
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(68)
+            minimumHeight = dp(64)
+            val active = selected || comparisonBaseline
+            val rowBg = if (active) Palette.cyanPale else Color.TRANSPARENT
             background = if (valid) {
-                val active = selected || comparisonBaseline
-                ripple(rounded(tint(accent, if (active) 0.16f else 0.07f), tint(accent, if (active) 0.42f else 0.18f), 13f), accent)
+                ripple(rounded(rowBg, Color.TRANSPARENT, 10f), accent)
             } else {
-                rounded(tint(accent, 0.07f), tint(accent, 0.18f), 13f)
+                rounded(rowBg, Color.TRANSPARENT, 10f)
             }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(6), dp(10), dp(6), dp(10))
             isClickable = valid
             isFocusable = valid
             if (valid) {
@@ -4681,8 +4772,8 @@ class MainActivity : Activity() {
 
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.surface, Palette.stroke, 18f)
-            elevation = dp(2).toFloat()
+            background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
+            elevation = dp(TuiMaTheme.cardElevationDp.roundToInt()).toFloat()
             setPadding(dp(16), dp(16), dp(16), dp(14))
             addView(
                 LinearLayout(context).apply {
@@ -4790,33 +4881,32 @@ class MainActivity : Activity() {
         selected: Boolean = false,
         onClick: (() -> Unit)? = null
     ): View {
-        val backgroundColor = tint(accent, if (selected) 0.14f else 0.075f)
-        val borderColor = tint(accent, if (selected) 0.34f else 0.18f)
+        val backgroundColor = if (selected) tint(accent, 0.12f) else Color.TRANSPARENT
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(58)
-            background = if (onClick == null) rounded(backgroundColor, borderColor, 14f) else ripple(rounded(backgroundColor, borderColor, 14f), accent)
-            setPadding(dp(11), dp(9), dp(10), dp(9))
+            minimumHeight = dp(56)
+            background = if (onClick == null) rounded(backgroundColor, Color.TRANSPARENT, 10f) else ripple(rounded(backgroundColor, Color.TRANSPARENT, 10f), accent)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
             if (onClick != null) {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { onClick() }
             }
-            addView(IconBadgeView(context, icon, accent), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
+            addView(IconBadgeView(context, icon, accent), LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
             addView(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(label(title, 12.2f, Palette.ink, Typeface.BOLD).apply { maxLines = 2 })
-                    addView(space(4))
-                    addView(label(subtitle, 10.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 2 })
+                    addView(label(title, 13f, Palette.deepInk, Typeface.BOLD).apply { maxLines = 2 })
+                    addView(space(3))
+                    addView(label(subtitle, 11f, Palette.muted, Typeface.NORMAL).apply { maxLines = 2 })
                 },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
             if (!badge.isNullOrBlank()) {
                 addView(
-                    chip(label(badge, 10.2f, tint(accent, 0.78f), Typeface.BOLD), tint(accent, 0.12f), accent),
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { marginStart = dp(8) }
+                    chip(label(badge, 10.2f, accent, Typeface.BOLD), Palette.chipNeutralBg, Color.TRANSPARENT),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply { marginStart = dp(8) }
                 )
             }
         }
@@ -4876,7 +4966,8 @@ class MainActivity : Activity() {
     private fun buildStatusCard(): View {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.surface, Palette.stroke, 18f)
+            background = rounded(Palette.surface, Palette.stroke, TuiMaTheme.cardRadiusDp)
+            elevation = dp(TuiMaTheme.cardElevationDp.roundToInt()).toFloat()
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(label("本机地址", 12f, Palette.muted, Typeface.BOLD))
             addView(space(6))
@@ -5506,15 +5597,22 @@ class MainActivity : Activity() {
 
     private fun buildBottomNavigation(): View {
         return LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            background = rounded(Palette.surface, Color.TRANSPARENT, 0f)
-            elevation = dp(8).toFloat()
-            setPadding(dp(7), dp(3), dp(7), dp(3))
-            addView(navItem("首页", "home", AppTab.HOME), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(navItem("跑分", "play", AppTab.TEST), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(navItem("结果", "gauge", AppTab.RESULTS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(navItem("模型", "cube", AppTab.MODELS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(navItem("我的", "person", AppTab.SETTINGS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Palette.surface)
+            elevation = 0f
+            addView(thinDivider())
+            addView(
+                LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    addView(navItem("首页", "home", AppTab.HOME), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(navItem("跑分", "play", AppTab.TEST), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(navItem("结果", "gauge", AppTab.RESULTS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(navItem("模型", "cube", AppTab.MODELS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(navItem("我的", "person", AppTab.SETTINGS), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
         }
     }
 
@@ -5555,7 +5653,7 @@ class MainActivity : Activity() {
                     if (tab == AppTab.TEST && benchmarkUiStateMachine.state.isRunning) {
                         addView(
                             View(context).apply {
-                                background = rounded(Palette.mintDark, Color.WHITE, 5f)
+                                background = rounded(Palette.cyan, Palette.surface, 5f)
                                 contentDescription = "跑分进行中"
                             },
                             FrameLayout.LayoutParams(dp(9), dp(9), Gravity.END or Gravity.TOP)
@@ -5589,7 +5687,7 @@ class MainActivity : Activity() {
     }
 
     private fun chipButton(text: String, selected: Boolean, onClick: () -> Unit): View {
-        val accent = if (selected) Palette.mintDark else Palette.blue
+        val accent = if (selected) Palette.cyan else Palette.blue
         return TextView(this).apply {
             this.text = text
             gravity = Gravity.CENTER
@@ -5597,10 +5695,10 @@ class MainActivity : Activity() {
             minimumHeight = dp(TuiMaTheme.minimumTouchTargetDp)
             maxLines = 2
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setTextColor(if (selected) Palette.mintDark else Palette.muted)
+            setTextColor(if (selected) Palette.cyan else Palette.ink)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             background = ripple(
-                rounded(if (selected) Palette.mintPale else Palette.surface, tint(accent, 0.30f), 7f),
+                rounded(if (selected) Palette.cyanPale else Palette.surfaceSubtle, Color.TRANSPARENT, 8f),
                 accent
             )
             TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
@@ -7509,9 +7607,10 @@ class MainActivity : Activity() {
     }
 
     private fun chip(textView: TextView, background: Int, border: Int): View {
+        val resolvedBorder = if (border == Color.TRANSPARENT) Color.TRANSPARENT else tint(border, 0.24f)
         return FrameLayout(this).apply {
-            this.background = rounded(background, tint(border, 0.24f), 7f)
-            setPadding(dp(12), 0, dp(12), 0)
+            this.background = rounded(background, resolvedBorder, 7f)
+            setPadding(dp(10), 0, dp(10), 0)
             addView(
                 textView,
                 FrameLayout.LayoutParams(
@@ -7531,9 +7630,9 @@ class MainActivity : Activity() {
             minimumHeight = dp(TuiMaTheme.minimumTouchTargetDp)
             maxLines = 2
             setPadding(dp(14), dp(8), dp(14), dp(8))
-            setTextColor(Color.WHITE)
+            setTextColor(Palette.onPrimary)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            background = ripple(roundedGradient(intArrayOf(startColor, endColor), 8f), endColor)
+            background = ripple(rounded(Palette.primaryFill, Color.TRANSPARENT, 8f), endColor)
             TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                 this,
                 12,
@@ -7574,8 +7673,9 @@ class MainActivity : Activity() {
 
     private fun thinDivider(): View {
         return View(this).apply {
-            setBackgroundColor(Palette.stroke)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(Palette.divider)
+            val hairlinePx = max(1, (0.5f * resources.displayMetrics.density).roundToInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hairlinePx)
         }
     }
 

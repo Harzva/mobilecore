@@ -296,6 +296,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
     }
 
     fun bind(model: OmniLifecycleUiModel, callbacks: OmniLifecycleCallbacks) {
+        setBackgroundColor(Palette.background)
         content.removeAllViews()
         content.addView(header())
         content.addView(space(12))
@@ -325,7 +326,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
     }
 
     private fun statusCard(model: OmniLifecycleUiModel, callbacks: OmniLifecycleCallbacks): View =
-        card(stageColor(model.stage)) {
+        card(stageColor(model.stage), emphasizeStroke = true) {
             addView(text(model.statusLabel, 18f, Palette.deepInk, Typeface.BOLD))
             addView(space(5))
             addView(text(model.statusDetail, 13f, Palette.ink))
@@ -334,7 +335,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
                 addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                     isIndeterminate = true
                     indeterminateTintList = ColorStateList.valueOf(Palette.blue)
-                    progressBackgroundTintList = ColorStateList.valueOf(Palette.stroke)
+                    progressBackgroundTintList = ColorStateList.valueOf(Palette.surfaceSubtle)
                     contentDescription = model.statusLabel
                 }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)))
             }
@@ -342,7 +343,8 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
                 addView(space(13))
                 model.actions.forEachIndexed { index, action ->
                     if (index > 0) addView(space(8))
-                    addView(actionButton(action) { callbacks.onAction(action.action) }, LayoutParams(
+                    val isPrimary = index == 0 && !action.destructive
+                    addView(actionButton(action, isPrimary = isPrimary) { callbacks.onAction(action.action) }, LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         dp(TuiMaTheme.minimumTouchTargetDp),
                     ))
@@ -354,15 +356,19 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
         addView(sectionTitle("安装前检查", "每次读取实时值，不缓存授权"))
         addView(space(9))
         addView(metaRow("内存", model.memoryLabel, model.memoryReady))
+        addView(thinDivider())
         addView(metaRow("存储", model.storageLabel, model.storageReady))
+        addView(thinDivider())
         addView(metaRow("网络", model.wifiLabel, model.wifiLabel.startsWith("已连接")))
     }
 
-    private fun artifactCard(model: OmniLifecycleUiModel): View = card(Palette.mint) {
+    private fun artifactCard(model: OmniLifecycleUiModel): View = card(Palette.cyan) {
         addView(sectionTitle("固定 artifact 对", "任一文件未校验都不会公布多模态能力"))
         addView(space(9))
         addView(metaRow("主模型", model.mainArtifactLabel, model.mainArtifactLabel.contains("已校验")))
+        addView(thinDivider())
         addView(metaRow("mmproj", model.mmprojArtifactLabel, model.mmprojArtifactLabel.contains("已校验")))
+        addView(thinDivider())
         addView(metaRow("revision", model.revisionLabel, model.revisionLabel != "等待服务返回"))
     }
 
@@ -375,7 +381,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
             setPadding(0, dp(7), 0, 0)
         })
         addView(space(11))
-        addView(actionButton(OmniLifecycleActionUiModel(OmniLifecycleAction.OPEN_SOURCE, "查看固定版本来源")) {
+        addView(actionButton(OmniLifecycleActionUiModel(OmniLifecycleAction.OPEN_SOURCE, "查看固定版本来源"), isPrimary = false) {
             callbacks.onAction(OmniLifecycleAction.OPEN_SOURCE)
         }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TuiMaTheme.minimumTouchTargetDp)))
     }
@@ -389,12 +395,21 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
         })
     }
 
-    private fun card(accent: Int, block: LinearLayout.() -> Unit): View = LinearLayout(context).apply {
+    private fun card(accent: Int, emphasizeStroke: Boolean = false, block: LinearLayout.() -> Unit): View = LinearLayout(context).apply {
         orientation = VERTICAL
         setPadding(dp(16), dp(15), dp(16), dp(15))
-        background = rounded(Palette.surface, tint(accent, 0.42f), 16f)
-        elevation = dp(1).toFloat()
+        val stroke = if (emphasizeStroke) tint(accent, 0.45f) else Palette.stroke
+        background = rounded(Palette.surface, stroke, TuiMaTheme.cardRadiusDp)
+        elevation = dp(TuiMaTheme.cardElevationDp).toFloat()
         block()
+    }
+
+    private fun thinDivider(): View = View(context).apply {
+        setBackgroundColor(Palette.divider)
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            maxOf(1, dp(0.5f)),
+        )
     }
 
     private fun sectionTitle(title: String, subtitle: String): View = LinearLayout(context).apply {
@@ -406,28 +421,34 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
     private fun metaRow(label: String, value: String, ready: Boolean): View = LinearLayout(context).apply {
         gravity = Gravity.TOP
         minimumHeight = dp(42)
-        setPadding(0, dp(6), 0, dp(6))
+        setPadding(0, dp(8), 0, dp(8))
         addView(View(context).apply {
-            background = rounded(if (ready) Palette.mintDark else Palette.amber, Color.TRANSPARENT, 4f)
+            background = rounded(if (ready) Palette.cyan else Palette.amber, Color.TRANSPARENT, 4f)
         }, LayoutParams(dp(8), dp(8)).apply { topMargin = dp(5); marginEnd = dp(9) })
         addView(text(label, 12.5f, Palette.ink, Typeface.BOLD), LayoutParams(dp(68), ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(text(value, 12f, Palette.muted).apply { gravity = Gravity.END }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(text(value, 12f, Palette.muted).apply {
+            gravity = Gravity.END
+            fontFeatureSettings = "tnum"
+        }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         contentDescription = "$label，$value"
     }
 
-    private fun actionButton(action: OmniLifecycleActionUiModel, onClick: () -> Unit): Button = Button(context).apply {
+    private fun actionButton(action: OmniLifecycleActionUiModel, isPrimary: Boolean, onClick: () -> Unit): Button = Button(context).apply {
         text = action.label
         textSize = 13f
         isAllCaps = false
         typeface = Typeface.DEFAULT_BOLD
         isEnabled = action.enabled
-        alpha = if (action.enabled) 1f else 0.46f
-        setTextColor(if (action.destructive) Palette.danger else Palette.deepInk)
-        background = rounded(
-            if (action.destructive) Palette.dangerWash else Palette.mintPale,
-            if (action.destructive) tint(Palette.danger, 0.45f) else Palette.mint,
-            14f,
-        )
+        backgroundTintList = null
+        stateListAnimator = null
+        val (bg, fg) = when {
+            !action.enabled -> Palette.surfaceSubtle to Palette.muted
+            action.destructive -> Palette.dangerWash to Palette.danger
+            isPrimary -> Palette.primaryFill to Palette.onPrimary
+            else -> Palette.surfaceSubtle to Palette.deepInk
+        }
+        setTextColor(fg)
+        background = rounded(bg, Color.TRANSPARENT, 12f)
         contentDescription = action.label
         setOnClickListener { if (action.enabled) onClick() }
     }
@@ -435,7 +456,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
     private fun stageColor(stage: OmniLifecycleStage): Int = when (stage) {
         OmniLifecycleStage.READY,
         OmniLifecycleStage.INSTALLED,
-        OmniLifecycleStage.LOADED -> Palette.mint
+        OmniLifecycleStage.LOADED -> Palette.cyan
         OmniLifecycleStage.INSTALLING,
         OmniLifecycleStage.VERIFYING -> Palette.blue
         OmniLifecycleStage.BLOCKED,
@@ -447,7 +468,7 @@ class OmniLifecycleScreen(context: Context) : LinearLayout(context) {
     private fun pill(value: String, accent: Int): TextView = text(value, 11f, accent, Typeface.BOLD).apply {
         gravity = Gravity.CENTER
         setPadding(dp(9), dp(5), dp(9), dp(5))
-        background = rounded(tint(accent, 0.12f), tint(accent, 0.38f), 99f)
+        background = rounded(tint(accent, 0.14f), Color.TRANSPARENT, 99f)
     }
 
     private fun text(value: String, sizeSp: Float, color: Int, style: Int = Typeface.NORMAL): TextView =
