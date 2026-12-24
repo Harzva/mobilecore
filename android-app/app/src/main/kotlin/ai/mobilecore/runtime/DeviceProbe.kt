@@ -2,12 +2,68 @@ package ai.mobilecore.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
+import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 
+data class AcceleratorProbeResult(
+    val accelerator: String,
+    val nGpuLayers: Int,
+    val kleidiAiCompiled: Boolean,
+    val vulkanCompiled: Boolean,
+    val vulkanAvailable: Boolean,
+    val socModel: String,
+    val backendLabel: String,
+    val fallbackReason: String = "",
+)
+
 class DeviceProbe(private val context: Context) {
+
+    fun probeAccelerator(): AcceleratorProbeResult {
+        val socModel = detectSocModel()
+        val systemHasVulkan = hasSystemVulkanSupport()
+        val info = runCatching { JSONObject(RuntimeBridge.getAcceleratorInfo()) }.getOrElse { JSONObject() }
+
+        val kleidiAiCompiled = info.optBoolean("kleidiAiCompiled", false)
+        val vulkanCompiled = info.optBoolean("vulkanCompiled", false)
+        val vulkanAvailable = info.optBoolean("vulkanAvailable", false) && systemHasVulkan
+        val nGpuLayers = info.optInt("nGpuLayers", 0)
+        val nativeAccelerator = info.optString("accelerator", "cpu").ifBlank { "cpu" }
+        val fallbackReason = info.optString("fallbackReason", "")
+
+        val effectiveAccelerator = when {
+            nativeAccelerator == "vulkan" && vulkanCompiled && vulkanAvailable -> "vulkan"
+            nativeAccelerator == "cpu_kleidiai" && kleidiAiCompiled -> "cpu_kleidiai"
+            kleidiAiCompiled -> "cpu_kleidiai"
+            else -> "cpu"
+        }
+
+        val backendLabel = when (effectiveAccelerator) {
+            "vulkan" -> "llama.cpp/vulkan-gpu"
+            "cpu_kleidiai" -> "llama.cpp/cpu_kleidiai"
+            else -> "llama.cpp"
+        }
+
+        val effectiveFallback = when {
+            fallbackReason.isNotBlank() -> fallbackReason
+            vulkanCompiled && !systemHasVulkan -> "device does not advertise Vulkan 1.1+ hardware feature"
+            else -> ""
+        }
+
+        return AcceleratorProbeResult(
+            accelerator = effectiveAccelerator,
+            nGpuLayers = if (effectiveAccelerator == "vulkan") nGpuLayers else 0,
+            kleidiAiCompiled = kleidiAiCompiled,
+            vulkanCompiled = vulkanCompiled,
+            vulkanAvailable = vulkanAvailable,
+            socModel = socModel,
+            backendLabel = backendLabel,
+            fallbackReason = effectiveFallback,
+        )
+    }
 
     fun probe(): DeviceProfile {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -22,6 +78,8 @@ class DeviceProbe(private val context: Context) {
         val externalStats = externalDir?.let { StatFs(it.absolutePath) }
         val externalFreeMb = externalStats?.availableBytes?.div(1024 * 1024) ?: 0
 
+        val accelerator = probeAccelerator()
+
         return DeviceProfile(
             device = Build.DEVICE,
             manufacturer = Build.MANUFACTURER,
@@ -31,10 +89,25 @@ class DeviceProbe(private val context: Context) {
             availableRamMb = max(32L, memoryInfo.availMem / (1024 * 1024)),
             lowRamDevice = activityManager.isLowRamDevice,
             coreCount = Runtime.getRuntime().availableProcessors(),
-            backend = "llama.cpp",
+            backend = accelerator.backendLabel,
             internalStorageFreeMb = internalFreeMb,
             externalStorageFreeMb = externalFreeMb
         )
+    }
+
+    private fun detectSocModel(): String {
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL.orEmpty()
+        } else {
+            ""
+        }
+        return soc.ifBlank { Build.HARDWARE.orEmpty() }.ifBlank { Build.BOARD.orEmpty() }
+    }
+
+    private fun hasSystemVulkanSupport(): Boolean {
+        val pm = context.packageManager ?: return false
+        return pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL, 0) &&
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x00401000)
     }
 
     fun recommendModels(

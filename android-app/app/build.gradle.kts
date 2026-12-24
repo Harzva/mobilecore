@@ -3,6 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val enableKleidiAi = providers
+    .gradleProperty("mobilecore.enableKleidiAi")
+    .orElse(providers.environmentVariable("MOBILECORE_ENABLE_KLEIDIAI"))
+    .map { it.toBoolean() }
+    .getOrElse(true)
+
+val enableVulkan = providers
+    .gradleProperty("mobilecore.enableVulkan")
+    .orElse(providers.environmentVariable("MOBILECORE_ENABLE_VULKAN"))
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 val debugSignedRelease = providers
     .gradleProperty("mobilecore.debugSignedRelease")
     .map { it.toBoolean() }
@@ -47,6 +59,15 @@ android {
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DMOBILECORE_ENABLE_KLEIDIAI=${if (enableKleidiAi) "ON" else "OFF"}",
+                    "-DMOBILECORE_ENABLE_VULKAN=${if (enableVulkan) "ON" else "OFF"}",
+                )
+            }
         }
     }
 

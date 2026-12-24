@@ -48,6 +48,7 @@ fi
 
 PLATFORM="${PLATFORM_NAME:-iphonesimulator}"
 CONFIG="${CONFIGURATION:-Debug}"
+HOST_ARCH="$(uname -m)"
 
 if [[ -z "${SDKROOT:-}" ]]; then
   if [[ "$PLATFORM" == "iphoneos" ]]; then
@@ -61,19 +62,60 @@ ARCH_LIST="${ARCHS:-}"
 if [[ -z "$ARCH_LIST" ]]; then
   if [[ "$PLATFORM" == "iphoneos" ]]; then
     ARCH_LIST="arm64"
+  elif [[ "$HOST_ARCH" == "arm64" ]]; then
+    ARCH_LIST="arm64"
   else
-    ARCH_LIST="arm64 x86_64"
+    ARCH_LIST="x86_64"
+  fi
+fi
+
+# Determine Metal & Accelerate flags.
+# Metal + embedded shader library is enabled for iphoneos and arm64 iphonesimulator.
+ENABLE_ACCELERATE="${MOBILECORE_ENABLE_ACCELERATE:-ON}"
+ENABLE_METAL="${MOBILECORE_ENABLE_METAL:-AUTO}"
+METAL_EMBED="OFF"
+
+if [[ "$ENABLE_METAL" == "AUTO" ]]; then
+  if [[ "$PLATFORM" == "iphoneos" ]]; then
+    ENABLE_METAL="ON"
+    METAL_EMBED="ON"
+  elif [[ "$ARCH_LIST" == "arm64" ]]; then
+    ENABLE_METAL="ON"
+    METAL_EMBED="ON"
+  else
+    echo "[build-llama] Disabling Metal for non-arm64 simulator ARCHS='$ARCH_LIST'"
+    ENABLE_METAL="OFF"
+    METAL_EMBED="OFF"
+  fi
+elif [[ "$ENABLE_METAL" == "ON" ]]; then
+  if [[ "$ARCH_LIST" == *"x86_64"* && "$PLATFORM" == "iphonesimulator" ]]; then
+    echo "[build-llama] Warning: x86_64 simulator requested; disabling Metal embedded library"
+    ENABLE_METAL="OFF"
+    METAL_EMBED="OFF"
+  else
+    METAL_EMBED="ON"
   fi
 fi
 
 ARCHS_CMAKE="$(printf '%s' "$ARCH_LIST" | tr ' ' ';')"
 BUILD_DIR="$IOS_DIR/build/llama-$PLATFORM-$CONFIG"
-JOBS="${LLAMA_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || printf '4')}"
+JOBS="${LLAMA_BUILD_JOBS:-4}"
 
 generator_args=()
 if [[ -n "$NINJA_BIN" ]]; then
   generator_args=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA_BIN")
 fi
+
+# Clean CMake cache if backend/arch selection changed to avoid stale artifacts.
+STAMP_FILE="$BUILD_DIR/.mobilecore-build-stamp"
+WANT_STAMP="platform=$PLATFORM|config=$CONFIG|archs=$ARCHS_CMAKE|metal=$ENABLE_METAL|embed=$METAL_EMBED|accel=$ENABLE_ACCELERATE|llama=$(git -C "$LLAMA_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+if [[ -f "$STAMP_FILE" && "$(cat "$STAMP_FILE")" != "$WANT_STAMP" ]]; then
+  echo "[build-llama] Configuration changed, resetting build dir: $BUILD_DIR"
+  rm -rf "$BUILD_DIR"
+fi
+mkdir -p "$BUILD_DIR"
+
+echo "[build-llama] Configuring llama.cpp for $PLATFORM ($CONFIG, arch=$ARCHS_CMAKE, Metal=$ENABLE_METAL, Embed=$METAL_EMBED, Accelerate=$ENABLE_ACCELERATE, jobs=$JOBS)"
 
 "$CMAKE_BIN" \
   -S "$LLAMA_DIR" \
@@ -98,10 +140,37 @@ fi
   -DGGML_ALL_WARNINGS_3RD_PARTY=OFF \
   -DGGML_NATIVE=OFF \
   -DGGML_OPENMP=OFF \
-  -DGGML_BLAS=OFF \
-  -DGGML_ACCELERATE=OFF \
-  -DGGML_METAL=OFF \
+  -DGGML_BLAS="$ENABLE_ACCELERATE" \
+  -DGGML_ACCELERATE="$ENABLE_ACCELERATE" \
+  -DGGML_METAL="$ENABLE_METAL" \
+  -DGGML_METAL_EMBED_LIBRARY="$METAL_EMBED" \
+  -DGGML_METAL_SHADER_DEBUG=OFF \
   -DGGML_VULKAN=OFF \
   -DGGML_CPU_KLEIDIAI=OFF
 
 "$CMAKE_BIN" --build "$BUILD_DIR" --target llama --parallel "$JOBS"
+
+# Collect built static libs into a predictable flat directory for Xcode linking.
+LIB_OUT="$BUILD_DIR/mobilecore-libs"
+rm -rf "$LIB_OUT"
+mkdir -p "$LIB_OUT"
+
+for lib in libllama.a libggml.a libggml-cpu.a libggml-base.a libggml-metal.a libggml-blas.a; do
+  found="$(find "$BUILD_DIR" -path "$LIB_OUT" -prune -o -name "$lib" -print | head -n 1 || true)"
+  if [[ -n "$found" ]]; then
+    cp -f "$found" "$LIB_OUT/$lib"
+  fi
+done
+
+# Create empty archive placeholders for optional backend libs when disabled
+# so Xcode's OTHER_LDFLAGS stay deterministic across arm64/x86_64 builds.
+for opt_lib in libggml-metal.a libggml-blas.a; do
+  if [[ ! -f "$LIB_OUT/$opt_lib" ]]; then
+    echo "[build-llama] Creating empty placeholder for optional $opt_lib"
+    ar rcs "$LIB_OUT/$opt_lib"
+  fi
+done
+
+printf '%s\n' "$WANT_STAMP" > "$STAMP_FILE"
+echo "[build-llama] Done. Libraries in $LIB_OUT:"
+ls -lh "$LIB_OUT"

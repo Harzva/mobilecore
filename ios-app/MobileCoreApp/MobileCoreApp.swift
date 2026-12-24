@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MobileCoreiOSApp: App {
@@ -70,14 +71,18 @@ final class MobileCoreAppState: ObservableObject {
     private var chatTask: Task<Void, Never>?
 
     @Published var models: [ModelMetadata] = []
+    @Published var defaultModelId: String?
     @Published var isServerRunning = false
     @Published var activeModel = "none"
     @Published var statusMessage = "Ready"
     @Published var lastReply = ""
     @Published var lastMetrics = RuntimeMetrics()
-    @Published var backendInfo = BackendInfo(id: "llama.cpp", name: "llama.cpp", version: "linked", mode: "objective-c++")
+    @Published var backendInfo = BackendInfo(id: "llama.cpp", name: "llama.cpp", version: "linked", mode: "cpu")
     @Published var operation = MobileCoreOperation.idle
     @Published var isChatCancelling = false
+    @Published var copiedToastVisible = false
+
+    let apiKey = "local"
 
     var apiURL: String {
         "http://127.0.0.1:8080"
@@ -98,17 +103,36 @@ final class MobileCoreAppState: ObservableObject {
         modelManager.modelsDirectory.path
     }
 
+    var acceleratorLabel: String {
+        switch backendInfo.accelerator.lowercased() {
+        case "metal":
+            return backendInfo.gpuLayers > 0 ? "Metal (\(backendInfo.gpuLayers)L)" : "Metal"
+        case "accelerate":
+            return "Accelerate"
+        default:
+            return "CPU"
+        }
+    }
+
     init() {
         refreshModels()
         lastMetrics = runtime.metrics()
+        startServerIfRequestedOrAuto()
         runInferenceProbeIfRequested()
     }
 
     func refreshModels() {
         backendInfo = runtime.backendInfo()
+        defaultModelId = modelManager.persistedDefaultModelId
         models = modelManager.scanModels(loadedPath: runtime.loadedModelPath)
         lastMetrics = runtime.metrics()
         activeModel = lastMetrics.activeModel
+    }
+
+    func setDefaultModel(_ model: ModelMetadata) {
+        modelManager.setDefaultModel(id: model.id)
+        refreshModels()
+        statusMessage = "Default model set to \(model.id)"
     }
 
     func importModel(from url: URL) {
@@ -131,6 +155,20 @@ final class MobileCoreAppState: ObservableObject {
         }
     }
 
+    func deleteModel(_ model: ModelMetadata) {
+        guard !isBusy else {
+            statusMessage = "Wait for the current task to finish."
+            return
+        }
+        do {
+            try modelManager.deleteModel(model, loadedPath: runtime.loadedModelPath)
+            refreshModels()
+            statusMessage = "Deleted \(model.fileName)"
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
     func loadModel(_ model: ModelMetadata) {
         guard begin(.loading(model.id)) else {
             return
@@ -144,7 +182,7 @@ final class MobileCoreAppState: ObservableObject {
                     try runtime.loadModel(path: path, options: LoadOptions())
                 }.value
                 refreshModels()
-                statusMessage = "Loaded \(result.modelId)"
+                statusMessage = "Loaded \(result.modelId) (\(result.accelerator))"
             } catch {
                 statusMessage = error.localizedDescription
             }
@@ -152,8 +190,8 @@ final class MobileCoreAppState: ObservableObject {
         }
     }
 
-    func loadFirstModel() {
-        guard let model = modelManager.firstAvailableModel(loadedPath: runtime.loadedModelPath) else {
+    func loadDefaultModel() {
+        guard let model = modelManager.defaultModel(loadedPath: runtime.loadedModelPath) else {
             statusMessage = "Import a GGUF model first."
             return
         }
@@ -184,6 +222,30 @@ final class MobileCoreAppState: ObservableObject {
         server.stop()
         isServerRunning = false
         statusMessage = "Local API stopped"
+    }
+
+    func copyAPIConfig() {
+        let modelId = activeModel == "none"
+            ? modelManager.defaultModelId(loadedPath: runtime.loadedModelPath)
+            : activeModel
+        let snippet = """
+        {
+          "service": "mobilecore.local",
+          "protocol_version": 2,
+          "base_url": "\(apiURL)/v1",
+          "api_key": "\(apiKey)",
+          "model": "\(modelId)",
+          "accelerator": "\(backendInfo.accelerator)",
+          "curl_example": "curl -s \(apiURL)/v1/chat/completions -H 'Authorization: Bearer \(apiKey)' -H 'Content-Type: application/json' -d '{\"model\":\"\(modelId)\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}'"
+        }
+        """
+        UIPasteboard.general.string = snippet
+        statusMessage = "Copied API config for \(modelId)"
+        copiedToastVisible = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            copiedToastVisible = false
+        }
     }
 
     func runTestChat() {
@@ -262,6 +324,13 @@ final class MobileCoreAppState: ObservableObject {
         }
     }
 
+    private func startServerIfRequestedOrAuto() {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--tuima-auto-start-api") || arguments.contains("--mobilecore-auto-start-api") {
+            startServer()
+        }
+    }
+
     private func runInferenceProbeIfRequested() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--tuima-inference-probe") else {
@@ -282,14 +351,14 @@ final class MobileCoreAppState: ObservableObject {
         Task {
             let report: [String: Any]
             do {
-                guard let model = modelManager.firstAvailableModel(loadedPath: runtime.loadedModelPath) else {
+                guard let model = modelManager.defaultModel(loadedPath: runtime.loadedModelPath) else {
                     throw InferenceProbeError.modelNotFound
                 }
 
                 report = try await Task.detached(priority: .userInitiated) {
                     let load = try runtime.loadModel(
                         path: model.path,
-                        options: LoadOptions(contextLength: 512, threads: 4, gpuLayers: 0)
+                        options: LoadOptions(contextLength: 512, threads: 4, gpuLayers: -1)
                     )
                     let result = try runtime.chat(
                         messages: [
@@ -310,11 +379,13 @@ final class MobileCoreAppState: ObservableObject {
                     let markerMatched = normalizedReply == marker
 
                     return [
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "valid": result.completionTokens > 0 && markerMatched,
                         "platform": platform,
                         "backend": runtime.backendInfo().id,
                         "backend_mode": runtime.backendInfo().mode,
+                        "accelerator": load.accelerator,
+                        "gpu_layers": load.gpuLayers,
                         "model_id": load.modelId,
                         "load_time_ms": load.loadTimeMs,
                         "prompt": "Reply with exactly <marker> and nothing else.",
@@ -336,7 +407,7 @@ final class MobileCoreAppState: ObservableObject {
                     : "iOS inference probe failed"
             } catch {
                 report = [
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "valid": false,
                     "platform": platform,
                     "error": error.localizedDescription

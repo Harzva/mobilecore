@@ -9,6 +9,52 @@ set(CMAKE_CXX_FLAGS_DEBUG "-O3 -g0 -DNDEBUG")
 
 set(LLAMA_CPP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/llama.cpp")
 
+option(MOBILECORE_ENABLE_KLEIDIAI "Enable Arm KleidiAI CPU kernels on arm64-v8a when source/toolchain is available" ON)
+option(MOBILECORE_ENABLE_VULKAN "Enable Vulkan GPU backend when Vulkan SDK/NDK shader tools are available" OFF)
+set(MOBILECORE_KLEIDIAI_SRC "" CACHE PATH "Optional local path to pre-fetched Arm KleidiAI source tree")
+
+set(MOBILECORE_KLEIDIAI_ACTIVE OFF)
+if(MOBILECORE_ENABLE_KLEIDIAI AND ANDROID_ABI STREQUAL "arm64-v8a" AND EXISTS "${LLAMA_CPP_ROOT}/ggml/src/ggml-cpu/kleidiai/CMakeLists.txt")
+    set(_KLEIDIAI_LOCAL_DIR "")
+    if(MOBILECORE_KLEIDIAI_SRC AND EXISTS "${MOBILECORE_KLEIDIAI_SRC}/CMakeLists.txt")
+        set(_KLEIDIAI_LOCAL_DIR "${MOBILECORE_KLEIDIAI_SRC}")
+    elseif(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/kleidiai/CMakeLists.txt")
+        set(_KLEIDIAI_LOCAL_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/kleidiai")
+    elseif(DEFINED ENV{MOBILECORE_KLEIDIAI_SRC} AND EXISTS "$ENV{MOBILECORE_KLEIDIAI_SRC}/CMakeLists.txt")
+        set(_KLEIDIAI_LOCAL_DIR "$ENV{MOBILECORE_KLEIDIAI_SRC}")
+    endif()
+
+    if(_KLEIDIAI_LOCAL_DIR)
+        set(FETCHCONTENT_SOURCE_DIR_KLEIDIAI "${_KLEIDIAI_LOCAL_DIR}" CACHE PATH "" FORCE)
+        set(MOBILECORE_KLEIDIAI_ACTIVE ON)
+        message(STATUS "MobileCore: Arm KleidiAI enabled using local source ${_KLEIDIAI_LOCAL_DIR}")
+    elseif(DEFINED ENV{MOBILECORE_ALLOW_KLEIDIAI_FETCH} AND "$ENV{MOBILECORE_ALLOW_KLEIDIAI_FETCH}" STREQUAL "1")
+        set(MOBILECORE_KLEIDIAI_ACTIVE ON)
+        message(STATUS "MobileCore: Arm KleidiAI enabled (FetchContent download allowed)")
+    else()
+        message(STATUS "MobileCore: Arm KleidiAI source not found locally (third_party/kleidiai or MOBILECORE_KLEIDIAI_SRC); falling back cleanly to standard arm64-v8a CPU kernels. Set MOBILECORE_ALLOW_KLEIDIAI_FETCH=1 to fetch v1.32.0 via CMake.")
+    endif()
+else()
+    message(STATUS "MobileCore: Arm KleidiAI disabled (MOBILECORE_ENABLE_KLEIDIAI=${MOBILECORE_ENABLE_KLEIDIAI}, ANDROID_ABI=${ANDROID_ABI})")
+endif()
+
+set(MOBILECORE_VULKAN_ACTIVE OFF)
+if(MOBILECORE_ENABLE_VULKAN)
+    find_package(Vulkan QUIET)
+    find_program(MOBILECORE_GLSLC_BIN glslc
+        HINTS
+        "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+        "${ANDROID_NDK}/shader-tools/darwin-arm64"
+        "${ANDROID_NDK}/shader-tools/linux-x86_64"
+    )
+    if(Vulkan_FOUND AND MOBILECORE_GLSLC_BIN)
+        set(MOBILECORE_VULKAN_ACTIVE ON)
+        message(STATUS "MobileCore: Vulkan GPU backend enabled (glslc=${MOBILECORE_GLSLC_BIN})")
+    else()
+        message(WARNING "MobileCore: MOBILECORE_ENABLE_VULKAN=ON requested, but Vulkan_FOUND=${Vulkan_FOUND} or glslc=${MOBILECORE_GLSLC_BIN} is unavailable; falling back cleanly to CPU.")
+    endif()
+endif()
+
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -26,8 +72,8 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_BLAS OFF CACHE BOOL "" FORCE)
 set(GGML_ACCELERATE OFF CACHE BOOL "" FORCE)
 set(GGML_METAL OFF CACHE BOOL "" FORCE)
-set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
-set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+set(GGML_VULKAN ${MOBILECORE_VULKAN_ACTIVE} CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI ${MOBILECORE_KLEIDIAI_ACTIVE} CACHE BOOL "" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 set(LLAMA_INSTALL_VERSION "0.0.0")
 
@@ -45,7 +91,12 @@ add_library(
     "${MTMD_ROOT}/mtmd-audio.cpp"
     "${MTMD_ROOT}/mtmd-image.cpp"
     "${MTMD_ROOT}/mtmd-helper.cpp"
-    "${MTMD_ROOT}/clip.cpp"
+    "${MTMD_ROOT}/mtmd-helper-gen.cpp"
+    "${MTMD_ROOT}/mtmd-model.cpp"
+    "${MTMD_ROOT}/mtmd-subcontext.cpp"
+    "${MTMD_ROOT}/mtmd-graph.cpp"
+    "${LLAMA_CPP_ROOT}/vendor/hash/hash.cpp"
+    "${LLAMA_CPP_ROOT}/vendor/hash/sha256/sha256.c"
     ${MTMD_MODEL_SOURCES}
 )
 set_target_properties(mtmd PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -53,7 +104,7 @@ target_compile_features(mtmd PRIVATE cxx_std_17)
 target_include_directories(
     mtmd
     PUBLIC "${MTMD_ROOT}"
-    PRIVATE "${LLAMA_CPP_ROOT}" "${LLAMA_CPP_ROOT}/vendor"
+    PRIVATE "${LLAMA_CPP_ROOT}" "${LLAMA_CPP_ROOT}/vendor" "${LLAMA_CPP_ROOT}/vendor/hash"
 )
 find_package(Threads REQUIRED)
 target_link_libraries(mtmd PUBLIC ggml llama PRIVATE Threads::Threads)
@@ -66,7 +117,13 @@ add_library(
 )
 
 target_compile_features(mobilecore_llama PRIVATE cxx_std_17)
-target_compile_definitions(mobilecore_llama PRIVATE MOBILECORE_USE_LLAMA_CPP=1)
+target_compile_definitions(
+    mobilecore_llama
+    PRIVATE
+    MOBILECORE_USE_LLAMA_CPP=1
+    MOBILECORE_KLEIDIAI_COMPILED=$<IF:$<BOOL:${MOBILECORE_KLEIDIAI_ACTIVE}>,1,0>
+    MOBILECORE_VULKAN_COMPILED=$<IF:$<BOOL:${MOBILECORE_VULKAN_ACTIVE}>,1,0>
+)
 target_include_directories(
     mobilecore_llama
     PRIVATE

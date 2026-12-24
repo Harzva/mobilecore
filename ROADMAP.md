@@ -56,8 +56,8 @@
 - [x] 模型元数据识别。
 - [x] 量化等级识别。
 - [x] 文件大小与存储占用展示。
-- [ ] 默认模型切换。
-- [ ] 删除模型与安全确认。
+- [x] 默认模型切换。
+- [x] 删除模型与安全确认。
 
 ## v0.5.0 - MobileCode Integration
 
@@ -65,7 +65,7 @@
 
 - [x] MobileCode provider preset。
 - [x] MobileCore 服务状态检测。
-- [ ] 一键复制 API 配置。
+- [x] 一键复制 API 配置。
 - [x] 本地/云端模型切换策略。
 - [x] 离线模式降级策略。
 - [ ] MobileCode 中显示 MobileCore benchmark 结果。
@@ -88,7 +88,7 @@
 - [ ] ONNX Runtime backend。
 - [ ] ExecuTorch backend。
 - [ ] Android NPU / NNAPI 探索。
-- [ ] 本地 embedding API。
+- [x] 本地 embedding API。
 - [ ] 本地 RAG 小服务。
 - [ ] 手机 LLM 跑分排行榜。
 - [ ] 第三方 App SDK。

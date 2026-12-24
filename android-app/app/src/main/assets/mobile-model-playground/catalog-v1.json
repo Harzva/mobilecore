@@ -2,7 +2,7 @@
   "schema_version": 1,
   "catalog_id": "mobile-model-playground-v1",
   "source_repository": "https://github.com/Harzva/mobile-model-playground",
-  "registry_digest_sha256": "7d862d0f51065272f067840aba5f9ac1df7c3b143751bfd77026d102d50036d4",
+  "registry_digest_sha256": "386c10b3faeff0257d2cfe25a53d1c0c7a286671bf1ff863ce3ea896db986a50",
   "entries": [
     {
       "id": "qwen2.5-0.5b-instruct-q4-k-m-official",
@@ -152,6 +152,79 @@
       }
     },
     {
+      "id": "bge-small-en-v1.5-q8-0-ggml-org",
+      "display_name": "BGE Small EN v1.5 GGUF Q8_0",
+      "artifact_origin": "third_party_conversion",
+      "origin_label": "第三方转换",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "ggml-org 转换的超小英文向量嵌入 GGUF（约 37 MB）；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "33M",
+      "quantization_label": "Q8_0",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/ggml-org/bge-small-en-v1.5-q8_0-GGUF",
+        "revision": "f2068edd9b54f2a369549ccc71f70ed273a2a801",
+        "upstream_publisher": "BAAI",
+        "conversion_publisher": "ggml-org",
+        "license": "MIT",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "bge-small-en-v1.5-q8_0.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q8_0",
+          "size_bytes": 36685152,
+          "sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/ggml-org/bge-small-en-v1.5-q8_0-GGUF/resolve/f2068edd9b54f2a369549ccc71f70ed273a2a801/bge-small-en-v1.5-q8_0.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "embedding"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output",
+          "text_generation"
+        ],
+        "supports_tool_calling": false,
+        "supports_structured_outputs": false,
+        "supports_embeddings": true,
+        "recommended_accelerators": [
+          "cpu_neon",
+          "metal",
+          "vulkan"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
       "id": "gemma3-1b-it-q4-k-m-unsloth",
       "display_name": "Gemma 3 1B IT GGUF Q4_K_M",
       "artifact_origin": "third_party_conversion",
@@ -259,6 +332,78 @@
           "audio_input",
           "video_input",
           "audio_output"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
+      "id": "granite-4.0-micro-q4-k-m-official",
+      "display_name": "IBM Granite 4.0 Micro GGUF Q4_K_M",
+      "artifact_origin": "upstream_native",
+      "origin_label": "上游官方",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "IBM 官方 Granite 4.0 Micro GGUF 候选（Apache-2.0，2026-11 更新）；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "3B",
+      "quantization_label": "Q4_K_M",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF",
+        "revision": "55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61",
+        "upstream_publisher": "IBM",
+        "conversion_publisher": "IBM",
+        "license": "Apache-2.0",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "granite-4.0-micro-Q4_K_M.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q4_K_M",
+          "size_bytes": 2099502528,
+          "sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/resolve/55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61/granite-4.0-micro-Q4_K_M.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "text"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output"
+        ],
+        "supports_tool_calling": true,
+        "supports_structured_outputs": true,
+        "supports_embeddings": false,
+        "recommended_accelerators": [
+          "metal",
+          "vulkan",
+          "cpu_neon"
         ]
       },
       "verified_capabilities": {
@@ -451,6 +596,151 @@
           "audio_input",
           "video_input",
           "audio_output"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
+      "id": "lfm2.5-1.2b-instruct-q4-k-m-official",
+      "display_name": "LFM2.5 1.2B Instruct GGUF Q4_K_M",
+      "artifact_origin": "upstream_native",
+      "origin_label": "上游官方",
+      "state": "BLOCKED_LICENSE",
+      "validation_label": "许可阻止镜像",
+      "summary": "LiquidAI 官方 2026 LFM2.5 1.2B Instruct 文本 GGUF；自定义许可证待审，尚无本项目运行验证。",
+      "parameter_label": "1.2B",
+      "quantization_label": "Q4_K_M",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF",
+        "revision": "8ed288026e23958ad9dfa92d53ed773a8eee7125",
+        "upstream_publisher": "LiquidAI",
+        "conversion_publisher": "LiquidAI",
+        "license": "lfm1.0",
+        "license_review": "pending",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q4_K_M",
+          "size_bytes": 730895168,
+          "sha256": "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_K_M.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "text"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output"
+        ],
+        "supports_tool_calling": true,
+        "supports_structured_outputs": true,
+        "supports_embeddings": false,
+        "recommended_accelerators": [
+          "cpu_neon",
+          "metal",
+          "vulkan"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
+      "id": "nomic-embed-text-v1.5-q4-k-m-official",
+      "display_name": "Nomic Embed Text v1.5 GGUF Q4_K_M",
+      "artifact_origin": "upstream_native",
+      "origin_label": "上游官方",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "Nomic 官方超轻量文本向量嵌入 GGUF（约 84 MB）；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "137M",
+      "quantization_label": "Q4_K_M",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF",
+        "revision": "0188c9bf409793f810680a5a431e7b899c46104c",
+        "upstream_publisher": "nomic-ai",
+        "conversion_publisher": "nomic-ai",
+        "license": "Apache-2.0",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "nomic-embed-text-v1.5.Q4_K_M.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q4_K_M",
+          "size_bytes": 84106624,
+          "sha256": "d4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/0188c9bf409793f810680a5a431e7b899c46104c/nomic-embed-text-v1.5.Q4_K_M.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "embedding"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output",
+          "text_generation"
+        ],
+        "supports_tool_calling": false,
+        "supports_structured_outputs": false,
+        "supports_embeddings": true,
+        "recommended_accelerators": [
+          "cpu_neon",
+          "metal",
+          "vulkan"
         ]
       },
       "verified_capabilities": {
@@ -1091,6 +1381,79 @@
       }
     },
     {
+      "id": "qwen3-embedding-0.6b-q8-0-official",
+      "display_name": "Qwen3 Embedding 0.6B GGUF Q8_0",
+      "artifact_origin": "upstream_native",
+      "origin_label": "上游官方",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "Qwen 官方轻量文本向量嵌入 GGUF；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "0.6B",
+      "quantization_label": "Q8_0",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+        "revision": "370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+        "upstream_publisher": "Qwen",
+        "conversion_publisher": "Qwen",
+        "license": "Apache-2.0",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q8_0",
+          "size_bytes": 639150592,
+          "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "embedding"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output",
+          "text_generation"
+        ],
+        "supports_tool_calling": false,
+        "supports_structured_outputs": false,
+        "supports_embeddings": true,
+        "recommended_accelerators": [
+          "cpu_neon",
+          "metal",
+          "vulkan"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
       "id": "qwen3.5-0.8b-q4-k-m-bartowski",
       "display_name": "Qwen3.5 0.8B GGUF Q4_K_M + mmproj",
       "artifact_origin": "third_party_conversion",
@@ -1163,6 +1526,150 @@
         "scopes": [
           "android_avd"
         ]
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
+      "id": "qwen3.5-2b-q4-k-m-unsloth",
+      "display_name": "Qwen3.5 2B GGUF Q4_K_M",
+      "artifact_origin": "third_party_conversion",
+      "origin_label": "第三方转换",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "Unsloth 转换的 2026 Qwen3.5 2B 端侧 GGUF 候选；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "2B",
+      "quantization_label": "Q4_K_M",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+        "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "upstream_publisher": "Qwen",
+        "conversion_publisher": "unsloth",
+        "license": "Apache-2.0",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "Qwen3.5-2B-Q4_K_M.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q4_K_M",
+          "size_bytes": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "text"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output"
+        ],
+        "supports_tool_calling": true,
+        "supports_structured_outputs": true,
+        "supports_embeddings": false,
+        "recommended_accelerators": [
+          "cpu_neon",
+          "metal",
+          "vulkan"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
+      },
+      "distribution": {
+        "mode": "upstream_link",
+        "mirror_eligible": false,
+        "publishable": false,
+        "published": true,
+        "downloadable": false,
+        "install_transport": "https_direct"
+      }
+    },
+    {
+      "id": "qwen3.5-4b-q4-k-m-unsloth",
+      "display_name": "Qwen3.5 4B GGUF Q4_K_M",
+      "artifact_origin": "third_party_conversion",
+      "origin_label": "第三方转换",
+      "state": "PROVENANCE_LOCKED",
+      "validation_label": "来源已锁定",
+      "summary": "Unsloth 转换的 2026 Qwen3.5 4B 端侧 GGUF 候选；仅锁定公开来源与 LFS 元数据，尚未完成 MobileCore 运行验证。",
+      "parameter_label": "4B",
+      "quantization_label": "Q4_K_M",
+      "featured": false,
+      "source": {
+        "repository": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+        "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "upstream_publisher": "Qwen",
+        "conversion_publisher": "unsloth",
+        "license": "Apache-2.0",
+        "license_review": "cleared",
+        "license_review_scope": "source_link_only"
+      },
+      "artifacts": [
+        {
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "role": "mobile_runtime",
+          "format": "GGUF Q4_K_M",
+          "size_bytes": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "distribution": "external",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf?download=true"
+        }
+      ],
+      "declared_capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "outputs": [
+          "text"
+        ],
+        "backends": [
+          "llama.cpp"
+        ],
+        "unsupported": [
+          "image_input",
+          "audio_input",
+          "video_input",
+          "audio_output"
+        ],
+        "supports_tool_calling": true,
+        "supports_structured_outputs": true,
+        "supports_embeddings": false,
+        "recommended_accelerators": [
+          "metal",
+          "vulkan",
+          "cpu_neon"
+        ]
+      },
+      "verified_capabilities": {
+        "inputs": [],
+        "outputs": [],
+        "backends": [],
+        "status": "unverified",
+        "scopes": []
       },
       "distribution": {
         "mode": "upstream_link",

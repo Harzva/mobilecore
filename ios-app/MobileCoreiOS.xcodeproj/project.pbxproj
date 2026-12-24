@@ -203,10 +203,12 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/src/libllama.a",
-				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml.a",
-				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-cpu.a",
-				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-base.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libllama.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-cpu.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-base.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-metal.a",
+				"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-blas.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -354,13 +356,23 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/src/libllama.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-cpu.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-base.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libllama.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-cpu.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-base.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-metal.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-blas.a",
+					"-framework",
+					"Metal",
+					"-framework",
+					"MetalKit",
+					"-framework",
+					"Foundation",
+					"-framework",
+					"Accelerate",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = ai.mobilecore.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -391,13 +403,23 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/src/libllama.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-cpu.a",
-					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/ggml/src/libggml-base.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libllama.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-cpu.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-base.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-metal.a",
+					"$(SRCROOT)/build/llama-$(PLATFORM_NAME)-$(CONFIGURATION)/mobilecore-libs/libggml-blas.a",
+					"-framework",
+					"Metal",
+					"-framework",
+					"MetalKit",
+					"-framework",
+					"Foundation",
+					"-framework",
+					"Accelerate",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = ai.mobilecore.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";

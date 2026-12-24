@@ -10,6 +10,7 @@ struct ModelMetadata: Identifiable, Equatable {
     var contextLength: Int
     var sizeBytes: Int64
     var loaded: Bool
+    var isDefault: Bool = false
     var architecture: String
     var parameterCountB: Double
     var parameterLabel: String
@@ -22,7 +23,7 @@ struct ModelMetadata: Identifiable, Equatable {
         return formatter.string(fromByteCount: sizeBytes)
     }
 
-    static func from(url: URL, loadedPath: String?) -> ModelMetadata {
+    static func from(url: URL, loadedPath: String?, defaultModelId: String? = nil) -> ModelMetadata {
         let fileName = url.lastPathComponent
         let id = url.deletingPathExtension().lastPathComponent
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -39,6 +40,7 @@ struct ModelMetadata: Identifiable, Equatable {
             contextLength: 4096,
             sizeBytes: size?.int64Value ?? 0,
             loaded: loadedPath == url.path,
+            isDefault: defaultModelId == id,
             architecture: Self.architecture(from: fileName),
             parameterCountB: Self.parameterCount(from: fileName),
             parameterLabel: Self.parameterLabel(from: fileName),
@@ -85,6 +87,12 @@ struct ModelMetadata: Identifiable, Equatable {
         }
         if normalized.contains("deepseek") {
             return "deepseek"
+        }
+        if normalized.contains("nomic") {
+            return "nomic"
+        }
+        if normalized.contains("bge") {
+            return "bge"
         }
         return "unknown"
     }

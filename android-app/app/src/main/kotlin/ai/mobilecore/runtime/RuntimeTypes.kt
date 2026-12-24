@@ -53,7 +53,15 @@ data class ChatOptions(
     val model: String,
     val maxTokens: Int = 512,
     val temperature: Float = 0.7f,
-    val stream: Boolean = false
+    val stream: Boolean = false,
+    val grammar: String? = null
+)
+
+data class EmbeddingResult(
+    val model: String,
+    val embeddings: List<FloatArray>,
+    val promptTokens: Int = 0,
+    val totalTokens: Int = 0
 )
 
 data class ChatToken(
@@ -220,5 +228,11 @@ interface RuntimeBackend {
     fun chat(messages: List<ChatMessage>, options: ChatOptions): ChatResult
     fun streamChat(messages: List<ChatMessage>, options: ChatOptions): Sequence<ChatToken>
     fun cancelInference(): Boolean = false
+    fun supportsToolCalling(): Boolean = false
+    fun supportsStructuredOutputs(): Boolean = false
+    fun supportsEmbeddings(): Boolean = false
+    fun acceleratorName(): String = backendInfo().acceleration.firstOrNull()?.ifBlank { "cpu" } ?: "cpu"
+    fun embed(inputs: List<String>, model: String): EmbeddingResult =
+        throw UnsupportedOperationException("embeddings_not_supported")
     fun metrics(): RuntimeMetrics
 }

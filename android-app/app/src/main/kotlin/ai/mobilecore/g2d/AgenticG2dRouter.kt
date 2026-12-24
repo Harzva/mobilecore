@@ -85,6 +85,27 @@ fun interface G2dRouteAgent {
     fun selectTool(request: G2dAgentRoutingRequest): G2dAgentToolCall
 }
 
+/**
+ * Explicit capability gate for optional VLM candidate reranking.
+ * Strictly returns [enabled] = false when only CLIP is loaded or image input is unavailable.
+ */
+data class G2dVlmRerankCapability(
+    val vlmLoaded: Boolean,
+    val imageInputSupported: Boolean,
+    val modelId: String? = null,
+    val isClipOnly: Boolean = false,
+) {
+    val enabled: Boolean
+        get() = vlmLoaded && imageInputSupported && !isClipOnly && !modelId.isNullOrBlank()
+}
+
+fun interface G2dVlmReranker<ID> {
+    fun rerank(
+        observation: G2dRoutingObservation,
+        shortlist: List<G2dClipCandidate<ID>>,
+    ): List<G2dClipCandidate<ID>>
+}
+
 data class G2dAgentRoutingTrace(
     val selectedTool: G2dBranchTool,
     val reason: String,
@@ -93,6 +114,8 @@ data class G2dAgentRoutingTrace(
     val fallbackReason: String?,
     val routerLatencyMs: Double,
     val rawResponse: String,
+    val vlmRerankEnabled: Boolean = false,
+    val vlmRerankApplied: Boolean = false,
 )
 
 data class G2dAgenticInferenceResult<ID>(
@@ -156,6 +179,8 @@ class AgenticG2dEngine<ID>(
     private val inferenceEngine: G2dEngine<ID> = G2dEngine(),
     private val fallbackConfig: G2dConfig = G2dConfig.twoThreshold(0.20, 0.90),
     private val clock: G2dNanoClock = G2dNanoClock(System::nanoTime),
+    private val vlmRerankCapability: G2dVlmRerankCapability = G2dVlmRerankCapability(false, false),
+    private val vlmReranker: G2dVlmReranker<ID>? = null,
 ) {
     fun infer(
         datasetName: String,
@@ -167,7 +192,7 @@ class AgenticG2dEngine<ID>(
         batteryPercent: Int? = null,
         temperatureCelsius: Double? = null,
     ): G2dAgenticInferenceResult<ID> {
-        val observation = observation(
+        val initialObservation = observation(
             datasetName,
             sampleId,
             imageWidth,
@@ -176,6 +201,29 @@ class AgenticG2dEngine<ID>(
             batteryPercent,
             temperatureCelsius,
         )
+        val rerankAllowed = vlmRerankCapability.enabled && vlmReranker != null
+        val rerankedRanking = if (rerankAllowed) {
+            runCatching { vlmReranker!!.rerank(initialObservation, clipRanking) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val effectiveRanking = rerankedRanking ?: clipRanking
+        val vlmRerankApplied = rerankedRanking != null
+        val observation = if (vlmRerankApplied) {
+            observation(
+                datasetName,
+                sampleId,
+                imageWidth,
+                imageHeight,
+                effectiveRanking,
+                batteryPercent,
+                temperatureCelsius,
+            )
+        } else {
+            initialObservation
+        }
         val allowed = registry.availableTools(experts)
         require(allowed.isNotEmpty()) { "No G2D tools are available." }
 
@@ -195,7 +243,7 @@ class AgenticG2dEngine<ID>(
             null
         }
         val result = inferenceEngine.inferWithExpert(
-            clipRanking = clipRanking,
+            clipRanking = effectiveRanking,
             expert = tool.expert,
             experts = experts,
             noProb = tool.noProb,
@@ -210,6 +258,8 @@ class AgenticG2dEngine<ID>(
                 fallbackReason = fallbackReason,
                 routerLatencyMs = elapsedMillis(started, finished),
                 rawResponse = call.rawResponse,
+                vlmRerankEnabled = vlmRerankCapability.enabled,
+                vlmRerankApplied = vlmRerankApplied,
             ),
         )
     }

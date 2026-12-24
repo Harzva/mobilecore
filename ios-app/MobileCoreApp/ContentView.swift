@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject private var appState: MobileCoreAppState
     @State private var isImporterPresented = false
+    @State private var modelPendingDeletion: ModelMetadata?
 
     private let actionColumns = [
         GridItem(.flexible(), spacing: 10),
@@ -17,8 +18,9 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     hero
+                    capabilitiesBar
                     metricStrip
                     controlsSection
                     if appState.canCancelChat || !appState.lastReply.isEmpty {
@@ -27,8 +29,8 @@ struct ContentView: View {
                     modelsSection
                     inferenceSection
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
             .background(Palette.background.ignoresSafeArea())
             .navigationTitle("TuiMa")
@@ -60,47 +62,74 @@ struct ContentView: View {
                     appState.statusMessage = error.localizedDescription
                 }
             }
+            .confirmationDialog(
+                "Delete Model?",
+                isPresented: Binding(
+                    get: { modelPendingDeletion != nil },
+                    set: { if !$0 { modelPendingDeletion = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: modelPendingDeletion
+            ) { model in
+                Button("Delete \(model.sizeLabel)", role: .destructive) {
+                    appState.deleteModel(model)
+                    modelPendingDeletion = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    modelPendingDeletion = nil
+                }
+            } message: { model in
+                Text("Remove \(model.fileName) and reclaim \(model.sizeLabel)? This cannot be undone.")
+            }
         }
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 0) {
                         Text("Tui")
                             .foregroundStyle(Palette.ink)
                         Text("Ma")
                             .foregroundStyle(Palette.blue)
                     }
-                    .font(.system(size: 34, weight: .black, design: .rounded))
+                    .font(.system(size: 28, weight: .black, design: .rounded))
 
-                    Text("MobileCore Runtime")
-                        .font(.subheadline.weight(.semibold))
+                    Text("MobileCore v2")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 8)
 
-                StatusPill(
-                    title: appState.isServerRunning ? "API online" : "API offline",
-                    systemImage: appState.isServerRunning ? "bolt.horizontal.circle.fill" : "bolt.horizontal.circle",
-                    tint: appState.isServerRunning ? Palette.mintDark : Palette.muted
-                )
+                VStack(alignment: .trailing, spacing: 5) {
+                    StatusPill(
+                        title: appState.isServerRunning ? "API online" : "API offline",
+                        systemImage: appState.isServerRunning ? "bolt.horizontal.circle.fill" : "bolt.horizontal.circle",
+                        tint: appState.isServerRunning ? Palette.mintDark : Palette.muted
+                    )
+                    StatusPill(
+                        title: appState.acceleratorLabel,
+                        systemImage: appState.backendInfo.accelerator == "metal" ? "sparkles" : "cpu",
+                        tint: appState.backendInfo.accelerator == "metal" ? Palette.blue : Palette.ink
+                    )
+                }
             }
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(activeModelTitle)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
                     .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.72)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
-                Text(appState.statusMessage)
-                    .font(.callout)
+                Text(appState.isServerRunning ? "http://127.0.0.1:8080/v1" : appState.statusMessage)
+                    .font(.system(.caption, design: .monospaced).weight(.medium))
                     .foregroundStyle(Palette.muted)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
 
             if appState.operation.isActive {
@@ -111,95 +140,127 @@ struct ContentView: View {
                 )
             }
         }
-        .padding(20)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [Palette.mintWash, Palette.blueWash, Palette.lavenderWash],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Palette.surface)
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Palette.stroke)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Palette.stroke, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var capabilitiesBar: some View {
+        WrappingChipLayout(spacing: 6, lineSpacing: 6) {
+            CapabilityBadge(title: "SSE", emphasized: true)
+            CapabilityBadge(title: "Tools", emphasized: true)
+            CapabilityBadge(title: "JSON", emphasized: true)
+            CapabilityBadge(title: "Embed", emphasized: true)
+            if appState.backendInfo.metalAvailable {
+                CapabilityBadge(title: "Metal", emphasized: true)
+            }
+            if appState.backendInfo.accelerateAvailable {
+                CapabilityBadge(title: "Accelerate", emphasized: false)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var metricStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                MetricCard(
-                    title: "Loaded model",
-                    value: activeModelTitle,
-                    caption: "\(appState.models.count) GGUF ready",
-                    systemImage: "shippingbox",
-                    tint: Palette.mintDark
-                )
-                MetricCard(
-                    title: "Last speed",
-                    value: speedLabel,
-                    caption: "local decode",
-                    systemImage: "speedometer",
-                    tint: Palette.blue
-                )
-                MetricCard(
-                    title: "API status",
-                    value: appState.isServerRunning ? "Online" : "Offline",
-                    caption: "Port 8080",
-                    systemImage: "network",
-                    tint: Palette.sky
-                )
-                MetricCard(
-                    title: "Memory peak",
-                    value: memoryLabel,
-                    caption: appState.backendInfo.mode,
-                    systemImage: "memorychip",
-                    tint: Palette.lavender
-                )
-            }
-            .padding(.vertical, 1)
+        LazyVGrid(columns: actionColumns, spacing: 8) {
+            MetricCard(
+                title: "Library",
+                value: "\(appState.models.count) GGUF",
+                caption: appState.models.isEmpty ? "Tap Import" : "ready local",
+                systemImage: "shippingbox",
+                tint: Palette.blue
+            )
+            MetricCard(
+                title: "Decode",
+                value: speedLabel,
+                caption: "local speed",
+                systemImage: "speedometer",
+                tint: Palette.mintDark
+            )
+            MetricCard(
+                title: "Memory",
+                value: memoryLabel,
+                caption: appState.acceleratorLabel,
+                systemImage: "memorychip",
+                tint: Palette.ink
+            )
+            MetricCard(
+                title: "Endpoint",
+                value: appState.isServerRunning ? "Online" : "Offline",
+                caption: "127.0.0.1:8080",
+                systemImage: "network",
+                tint: appState.isServerRunning ? Palette.mintDark : Palette.muted
+            )
         }
     }
 
     private var controlsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Controls", subtitle: "Local runtime", systemImage: "slider.horizontal.3")
-            LazyVGrid(columns: actionColumns, spacing: 10) {
+
+            Button {
+                if appState.activeModel == "none" {
+                    appState.loadDefaultModel()
+                } else {
+                    appState.unloadModel()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: appState.activeModel == "none" ? "play.fill" : "eject.fill")
+                        .font(.subheadline.weight(.bold))
+                    Text(appState.activeModel == "none" ? "Load Default Model" : "Unload \(appState.activeModel)")
+                        .font(.subheadline.weight(.bold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(Palette.primaryButtonForeground)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(appState.activeModel == "none" ? Palette.blue : Palette.ink)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(appState.isBusy || (appState.activeModel == "none" && appState.models.isEmpty))
+            .opacity((appState.isBusy || (appState.activeModel == "none" && appState.models.isEmpty)) ? 0.52 : 1)
+
+            LazyVGrid(columns: actionColumns, spacing: 8) {
                 ControlTile(
                     title: "Import GGUF",
-                    subtitle: "Choose model",
+                    subtitle: "Choose file",
                     systemImage: "square.and.arrow.down",
-                    tint: Palette.mintDark,
+                    tint: Palette.blue,
                     isDisabled: appState.isBusy
                 ) {
                     isImporterPresented = true
                 }
 
                 ControlTile(
-                    title: "Load Model",
-                    subtitle: appState.models.isEmpty ? "No GGUF yet" : "First available",
-                    systemImage: "play.fill",
-                    tint: Palette.blue,
-                    isDisabled: appState.isBusy || appState.models.isEmpty
-                ) {
-                    appState.loadFirstModel()
-                }
-
-                ControlTile(
                     title: appState.isServerRunning ? "Stop API" : "Start API",
-                    subtitle: "localhost:8080",
+                    subtitle: "127.0.0.1:8080",
                     systemImage: appState.isServerRunning ? "stop.fill" : "network",
-                    tint: appState.isServerRunning ? Palette.sky : Palette.lavender,
+                    tint: appState.isServerRunning ? Palette.ink : Palette.mintDark,
                     isDisabled: appState.isBusy
                 ) {
                     appState.isServerRunning ? appState.stopServer() : appState.startServer()
                 }
 
                 ControlTile(
+                    title: appState.copiedToastVisible ? "Copied!" : "Copy API Config",
+                    subtitle: "v2 URL + curl",
+                    systemImage: appState.copiedToastVisible ? "checkmark.circle.fill" : "doc.on.doc",
+                    tint: appState.copiedToastVisible ? Palette.mintDark : Palette.ink,
+                    isDisabled: false
+                ) {
+                    appState.copyAPIConfig()
+                }
+
+                ControlTile(
                     title: "Test Chat",
-                    subtitle: appState.activeModel == "none" ? "Load first" : "64 tokens",
+                    subtitle: appState.activeModel == "none" ? "Load first" : "64 tokens stream",
                     systemImage: "message.badge.waveform",
                     tint: Palette.mintDark,
                     isDisabled: appState.isBusy || appState.activeModel == "none"
@@ -223,9 +284,13 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(appState.models) { model in
-                        ModelRow(model: model, isBusy: appState.isBusy) {
-                            appState.loadModel(model)
-                        }
+                        ModelRow(
+                            model: model,
+                            isBusy: appState.isBusy,
+                            onLoad: { appState.loadModel(model) },
+                            onSetDefault: { appState.setDefaultModel(model) },
+                            onDelete: { modelPendingDeletion = model }
+                        )
                         if model.id != appState.models.last?.id {
                             Divider()
                                 .padding(.leading, 52)
@@ -277,13 +342,80 @@ struct ContentView: View {
     }
 
     private var memoryLabel: String {
-        appState.lastMetrics.memoryPeakMb > 0 ? "\(appState.lastMetrics.memoryPeakMb) MB" : "n/a"
+        if appState.lastMetrics.memoryPeakMb > 0 {
+            return "\(appState.lastMetrics.memoryPeakMb) MB"
+        }
+        if appState.backendInfo.residentMemoryMb > 0 {
+            return "\(appState.backendInfo.residentMemoryMb) MB"
+        }
+        return "n/a"
     }
 
     private var replyText: String {
         appState.lastReply.isEmpty && appState.canCancelChat
             ? "Waiting for first token..."
             : appState.lastReply
+    }
+}
+
+private struct CapabilityBadge: View {
+    var title: String
+    var emphasized: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(emphasized ? Palette.blue : Palette.ink)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(emphasized ? Palette.blueWash : Palette.chipNeutral)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .fixedSize(horizontal: true, vertical: true)
+    }
+}
+
+private struct WrappingChipLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var maxUsedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            maxUsedWidth = max(maxUsedWidth, currentX + size.width)
+            currentX += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+
+        return CGSize(width: maxWidth.isFinite ? maxWidth : maxUsedWidth, height: currentY + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            subview.place(at: CGPoint(x: currentX, y: currentY), proposal: ProposedViewSize(size))
+            currentX += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
     }
 }
 
@@ -324,7 +456,7 @@ private struct StatusPill: View {
             .font(.caption.weight(.bold))
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .background(tint.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
@@ -388,31 +520,34 @@ private struct MetricCard: View {
     var tint: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            IconBadge(systemImage: systemImage, tint: tint)
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(tint)
                 Text(title.uppercased())
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(Palette.muted)
-                Text(value)
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
                     .lineLimit(1)
             }
+            Text(value)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(caption)
+                .font(.caption2)
+                .foregroundStyle(Palette.muted)
+                .lineLimit(1)
         }
-        .frame(width: 140, height: 154, alignment: .topLeading)
-        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+        .padding(12)
         .background(Palette.surface)
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Palette.stroke)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Palette.stroke, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -426,32 +561,31 @@ private struct ControlTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 IconBadge(systemImage: systemImage, tint: tint)
-                Spacer(minLength: 4)
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.76)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.76)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-            .padding(14)
-            .background(Palette.surface)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Palette.stroke)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Palette.chipNeutral)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
-        .opacity(isDisabled ? 0.55 : 1)
+        .opacity(isDisabled ? 0.50 : 1)
     }
 }
 
@@ -459,41 +593,77 @@ private struct ModelRow: View {
     var model: ModelMetadata
     var isBusy: Bool
     var onLoad: () -> Void
+    var onSetDefault: () -> Void
+    var onDelete: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            IconBadge(
-                systemImage: model.loaded ? "checkmark.circle.fill" : "cube",
-                tint: model.loaded ? Palette.mintDark : Palette.blue
-            )
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                IconBadge(
+                    systemImage: model.loaded ? "checkmark.circle.fill" : "cube",
+                    tint: model.loaded ? Palette.mintDark : Palette.blue
+                )
 
-            VStack(alignment: .leading, spacing: 7) {
-                Text(model.fileName)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(model.fileName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
 
-                FlowLayout {
-                    Tag(text: model.parameterLabel)
-                    Tag(text: model.quantization)
-                    Tag(text: model.sizeLabel)
-                    Tag(text: model.architecture)
+                    FlowLayout {
+                        if model.isDefault {
+                            Tag(text: "Default")
+                        }
+                        Tag(text: model.parameterLabel)
+                        Tag(text: model.quantization)
+                        Tag(text: model.sizeLabel)
+                        Tag(text: model.architecture)
+                    }
                 }
+
+                Spacer(minLength: 8)
             }
 
-            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                Button {
+                    onLoad()
+                } label: {
+                    Label(model.loaded ? "Loaded" : "Load", systemImage: model.loaded ? "checkmark" : "arrow.right")
+                        .font(.caption.weight(.bold))
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(model.loaded ? Palette.mintDark : Palette.blue)
+                .disabled(isBusy || model.loaded)
 
-            Button {
-                onLoad()
-            } label: {
-                Label(model.loaded ? "Loaded" : "Load", systemImage: model.loaded ? "checkmark" : "arrow.right")
-                    .font(.caption.weight(.bold))
-                    .labelStyle(.titleAndIcon)
+                Button {
+                    onSetDefault()
+                } label: {
+                    Label(model.isDefault ? "Default" : "Set Default", systemImage: model.isDefault ? "star.fill" : "star")
+                        .font(.caption.weight(.bold))
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Palette.lavender)
+                .disabled(isBusy || model.isDefault)
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    onDelete()
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.caption.weight(.bold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(.red)
+                .disabled(isBusy || model.loaded)
+                .accessibilityLabel(model.loaded ? "Unload before deleting" : "Delete \(model.fileName)")
             }
-            .buttonStyle(.bordered)
-            .tint(model.loaded ? Palette.mintDark : Palette.blue)
-            .disabled(isBusy || model.loaded)
         }
         .padding(.vertical, 12)
     }
@@ -590,31 +760,81 @@ private struct FlowLayout<Content: View>: View {
 }
 
 private enum Palette {
-    static let background = Color(red: 0.984, green: 0.992, blue: 1.000)
-    static let surface = Color.white
-    static let ink = Color(red: 0.078, green: 0.141, blue: 0.247)
-    static let muted = Color(red: 0.412, green: 0.478, blue: 0.584)
-    static let stroke = Color(red: 0.898, green: 0.933, blue: 0.969)
-    static let mintDark = Color(red: 0.141, green: 0.667, blue: 0.541)
-    static let mintPale = Color(red: 0.937, green: 1.000, blue: 0.976)
-    static let sky = Color(red: 0.263, green: 0.820, blue: 0.910)
-    static let blue = Color(red: 0.420, green: 0.549, blue: 1.000)
-    static let lavender = Color(red: 0.714, green: 0.612, blue: 1.000)
-    static let mintWash = Color(red: 0.941, green: 1.000, blue: 0.976)
-    static let blueWash = Color(red: 0.933, green: 0.969, blue: 1.000)
-    static let lavenderWash = Color(red: 0.957, green: 0.945, blue: 1.000)
+    private static func adaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        })
+    }
+
+    static let background = adaptive(
+        light: UIColor(red: 0.973, green: 0.980, blue: 0.988, alpha: 1.0), // #F8FAFC
+        dark: UIColor(red: 0.043, green: 0.071, blue: 0.125, alpha: 1.0)   // #0B1220
+    )
+    static let surface = adaptive(
+        light: UIColor.white,
+        dark: UIColor(red: 0.075, green: 0.118, blue: 0.196, alpha: 1.0)   // #131E32
+    )
+    static let ink = adaptive(
+        light: UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0), // #0F172A
+        dark: UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1.0)   // #F1F5F9
+    )
+    static let muted = adaptive(
+        light: UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1.0), // #64748B
+        dark: UIColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 1.0)   // #94A3B8
+    )
+    static let stroke = adaptive(
+        light: UIColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1.0), // #E2E8F0
+        dark: UIColor(red: 0.141, green: 0.204, blue: 0.302, alpha: 1.0)   // #24344D
+    )
+    static let chipNeutral = adaptive(
+        light: UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1.0), // #F1F5F9
+        dark: UIColor(red: 0.114, green: 0.165, blue: 0.255, alpha: 1.0)   // #1D2A41
+    )
+    static let mintDark = adaptive(
+        light: UIColor(red: 0.059, green: 0.616, blue: 0.478, alpha: 1.0), // #0F9D7A
+        dark: UIColor(red: 0.204, green: 0.827, blue: 0.600, alpha: 1.0)   // #34D399
+    )
+    static let mintPale = adaptive(
+        light: UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1.0),
+        dark: UIColor(red: 0.067, green: 0.188, blue: 0.169, alpha: 1.0)
+    )
+    static let sky = adaptive(
+        light: UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1.0),
+        dark: UIColor(red: 0.220, green: 0.741, blue: 0.973, alpha: 1.0)
+    )
+    static let blue = adaptive(
+        light: UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1.0), // #2563EB
+        dark: UIColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 1.0)   // #60A5FA
+    )
+    static let lavender = adaptive(
+        light: UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1.0),
+        dark: UIColor(red: 0.655, green: 0.545, blue: 0.980, alpha: 1.0)
+    )
+    static let mintWash = adaptive(
+        light: UIColor(red: 0.941, green: 0.992, blue: 0.976, alpha: 1.0),
+        dark: UIColor(red: 0.059, green: 0.149, blue: 0.141, alpha: 1.0)
+    )
+    static let blueWash = adaptive(
+        light: UIColor(red: 0.937, green: 0.965, blue: 1.000, alpha: 1.0),
+        dark: UIColor(red: 0.071, green: 0.137, blue: 0.231, alpha: 1.0)
+    )
+    static let lavenderWash = adaptive(
+        light: UIColor(red: 0.961, green: 0.953, blue: 1.000, alpha: 1.0),
+        dark: UIColor(red: 0.118, green: 0.102, blue: 0.220, alpha: 1.0)
+    )
+    static let primaryButtonForeground = Color.white
 }
 
 private extension View {
     func sectionSurface() -> some View {
         self
-            .padding(16)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.surface)
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Palette.stroke)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Palette.stroke, lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

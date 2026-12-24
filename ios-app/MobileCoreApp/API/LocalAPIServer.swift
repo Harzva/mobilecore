@@ -3,7 +3,8 @@ import Network
 
 final class LocalAPIServer {
     private let router: OpenAICompatibleRouter
-    private let queue = DispatchQueue(label: "ai.mobilecore.ios.local-api")
+    private let listenerQueue = DispatchQueue(label: "ai.mobilecore.ios.local-api")
+    private let requestQueue = DispatchQueue(label: "ai.mobilecore.ios.local-api.requests", attributes: .concurrent)
     private var listener: NWListener?
     private let allowedCorsOrigins = Set([
         "https://harzva.github.io",
@@ -27,7 +28,11 @@ final class LocalAPIServer {
             throw LocalAPIServerError.invalidPort
         }
 
-        let listener = try NWListener(using: .tcp, on: nwPort)
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+
+        let listener = try NWListener(using: params)
         listener.newConnectionHandler = { [weak self] connection in
             self?.handle(connection)
         }
@@ -41,7 +46,7 @@ final class LocalAPIServer {
                 break
             }
         }
-        listener.start(queue: queue)
+        listener.start(queue: listenerQueue)
         self.listener = listener
         self.port = port
         isRunning = true
@@ -54,7 +59,7 @@ final class LocalAPIServer {
     }
 
     private func handle(_ connection: NWConnection) {
-        connection.start(queue: queue)
+        connection.start(queue: listenerQueue)
         receive(connection, buffer: Data())
     }
 
@@ -71,8 +76,14 @@ final class LocalAPIServer {
             }
 
             if let request = HTTPRequest.parse(nextBuffer) {
-                let response = self.router.route(request)
-                self.send(response, for: request, on: connection)
+                self.requestQueue.async {
+                    if self.router.isStreamingChatRequest(request) {
+                        self.handleStreaming(request, on: connection)
+                    } else {
+                        let response = self.router.route(request)
+                        self.send(response, for: request, on: connection)
+                    }
+                }
                 return
             }
 
@@ -83,6 +94,59 @@ final class LocalAPIServer {
 
             self.receive(connection, buffer: nextBuffer)
         }
+    }
+
+    private func handleStreaming(_ request: HTTPRequest, on connection: NWConnection) {
+        var headers: [String: String] = [
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache",
+            "Connection": "close",
+            "X-Accel-Buffering": "no"
+        ]
+        applyCorsHeaders(&headers, origin: request.headers["origin"])
+
+        var head = "HTTP/1.1 200 OK\r\n"
+        for key in headers.keys.sorted() {
+            head += "\(key): \(headers[key] ?? "")\r\n"
+        }
+        head += "\r\n"
+
+        var isClosed = false
+        let closeLock = NSLock()
+        connection.stateUpdateHandler = { state in
+            if case .cancelled = state {
+                closeLock.lock(); isClosed = true; closeLock.unlock()
+            } else if case .failed = state {
+                closeLock.lock(); isClosed = true; closeLock.unlock()
+            }
+        }
+
+        let writeData: (Data) -> Bool = { payload in
+            closeLock.lock()
+            let dead = isClosed
+            closeLock.unlock()
+            if dead { return false }
+
+            let sem = DispatchSemaphore(value: 0)
+            var ok = false
+            connection.send(content: payload, completion: .contentProcessed { error in
+                ok = (error == nil)
+                sem.signal()
+            })
+            _ = sem.wait(timeout: .now() + 10)
+            return ok
+        }
+
+        guard writeData(Data(head.utf8)) else {
+            connection.cancel()
+            return
+        }
+
+        router.streamChatCompletions(
+            request,
+            sendChunk: { chunk in writeData(chunk) },
+            finish: { connection.cancel() }
+        )
     }
 
     private func send(_ response: HTTPResponsePayload, for request: HTTPRequest?, on connection: NWConnection) {
@@ -96,14 +160,7 @@ final class LocalAPIServer {
         var headers = response.headers
         headers["Content-Length"] = "\(response.body.count)"
         headers["Connection"] = "close"
-        headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-MobileCore-Client"
-        headers["Access-Control-Allow-Private-Network"] = "true"
-        headers["Access-Control-Max-Age"] = "86400"
-        if let origin, allowedCorsOrigins.contains(origin) {
-            headers["Access-Control-Allow-Origin"] = origin
-            headers["Vary"] = "Origin"
-        }
+        applyCorsHeaders(&headers, origin: origin)
 
         var head = "HTTP/1.1 \(response.statusCode) \(response.reason)\r\n"
         for key in headers.keys.sorted() {
@@ -114,6 +171,17 @@ final class LocalAPIServer {
         var data = Data(head.utf8)
         data.append(response.body)
         return data
+    }
+
+    private func applyCorsHeaders(_ headers: inout [String: String], origin: String?) {
+        headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-MobileCore-Client"
+        headers["Access-Control-Allow-Private-Network"] = "true"
+        headers["Access-Control-Max-Age"] = "86400"
+        if let origin, allowedCorsOrigins.contains(origin) {
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Vary"] = "Origin"
+        }
     }
 }
 

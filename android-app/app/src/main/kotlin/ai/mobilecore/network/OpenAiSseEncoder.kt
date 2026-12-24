@@ -14,7 +14,8 @@ object OpenAiSseEncoder {
         completionTokens: Int,
         totalTokens: Int,
         mobileCoreMetadata: JSONObject,
-        chunkCodePoints: Int = 48
+        chunkCodePoints: Int = 48,
+        toolCalls: List<ParsedToolCall> = emptyList()
     ): String {
         require(chunkCodePoints > 0) { "chunkCodePoints must be positive" }
         val events = mutableListOf<JSONObject>()
@@ -31,6 +32,46 @@ object OpenAiSseEncoder {
                 model = model,
                 delta = JSONObject().put("content", chunk)
             )
+        }
+        toolCalls.forEachIndexed { index, call ->
+            events += chunkEvent(
+                id = id,
+                created = created,
+                model = model,
+                delta = JSONObject().put(
+                    "tool_calls",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("index", index)
+                            put("id", call.id)
+                            put("type", "function")
+                            put(
+                                "function",
+                                JSONObject().apply {
+                                    put("name", call.name)
+                                    put("arguments", "")
+                                }
+                            )
+                        }
+                    )
+                )
+            )
+            codePointChunks(call.argumentsJson, chunkCodePoints).forEach { argChunk ->
+                events += chunkEvent(
+                    id = id,
+                    created = created,
+                    model = model,
+                    delta = JSONObject().put(
+                        "tool_calls",
+                        JSONArray().put(
+                            JSONObject().apply {
+                                put("index", index)
+                                put("function", JSONObject().put("arguments", argChunk))
+                            }
+                        )
+                    )
+                )
+            }
         }
         events += JSONObject().apply {
             put("id", id)

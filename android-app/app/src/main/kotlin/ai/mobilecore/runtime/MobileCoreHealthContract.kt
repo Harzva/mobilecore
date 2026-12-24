@@ -35,6 +35,10 @@ data class ModalityCapabilities(
     val videoInput: Boolean,
     val textOutput: Boolean,
     val audioOutput: Boolean,
+    val toolCalling: Boolean = false,
+    val structuredOutputs: Boolean = false,
+    val embeddings: Boolean = false,
+    val vlmRerankEnabled: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("text_input", textInput)
@@ -43,6 +47,10 @@ data class ModalityCapabilities(
         put("video_input", videoInput)
         put("text_output", textOutput)
         put("audio_output", audioOutput)
+        put("tool_calling", toolCalling)
+        put("structured_outputs", structuredOutputs)
+        put("embeddings", embeddings)
+        put("vlm_rerank_enabled", vlmRerankEnabled)
     }
 }
 
@@ -109,6 +117,8 @@ data class MobileCoreHealthSnapshot(
     val preflight: ResourcePreflightHealth,
     val backgroundRestricted: Boolean = false,
     val protocol: MobileCoreClientProtocol = MobileCoreClientProtocol.V2,
+    val accelerator: String = backend,
+    val vlmRerankEnabled: Boolean = capabilities.vlmRerankEnabled,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("status", "ok")
@@ -120,6 +130,8 @@ data class MobileCoreHealthSnapshot(
         put("quantization", quantization)
         put("runtime", runtime)
         put("backend", backend)
+        put("accelerator", accelerator)
+        put("vlm_rerank_enabled", vlmRerankEnabled)
         put("background_restricted", backgroundRestricted)
         put("llama_cpp_revision", llamaRevision)
         put("capabilities", capabilities.toJson())

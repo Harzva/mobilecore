@@ -2,6 +2,7 @@ package ai.mobilecore.network
 
 import ai.mobilecore.benchmark.BenchmarkReportStore
 import ai.mobilecore.runtime.BenchmarkLeaderboardStore
+import ai.mobilecore.runtime.ChatMessage
 import ai.mobilecore.runtime.ChatOptions
 import ai.mobilecore.runtime.DeviceRecommendation
 import ai.mobilecore.runtime.LoadOptions
@@ -60,6 +61,7 @@ class LocalApiServer(
     private val visionModelManager = VisionModelManager(context.applicationContext)
     private val visionRuntime = VisionRuntime(visionModelManager)
     private val openAiChatParser = OpenAiChatRequestParser(createSecureMediaStore(context.applicationContext))
+    private val embeddingsHandler = OpenAiEmbeddingsHandler(backend)
     private val omniController = OmniLocalController(
         context = context.applicationContext,
         backend = backend,
@@ -86,6 +88,10 @@ class LocalApiServer(
 
             isChatRoute(session) && method == Method.POST -> {
                 if (!hasAuth(session)) unauthorized() else onChat(session)
+            }
+
+            isEmbeddingsRoute(session) && method == Method.POST -> {
+                if (!hasAuth(session)) unauthorized() else onEmbeddings(session)
             }
 
             isInferenceCancelRoute(session) && method == Method.POST -> {
@@ -200,6 +206,10 @@ class LocalApiServer(
 
     private fun isChatRoute(session: IHTTPSession): Boolean {
         return session.uri == "/v1/chat/completions"
+    }
+
+    private fun isEmbeddingsRoute(session: IHTTPSession): Boolean {
+        return session.uri == "/v1/embeddings"
     }
 
     private fun isInferenceCancelRoute(session: IHTTPSession): Boolean {
@@ -326,17 +336,34 @@ class LocalApiServer(
         return try {
             val request = JSONObject(body)
             val model = request.optString("model", modelManager.defaultModelId())
+            val toolsAndFormat = OpenAiToolsAndGrammar.parse(request)
             val options = ChatOptions(
                 model = model,
                 maxTokens = request.optInt("max_tokens", 512),
                 temperature = request.optDouble("temperature", 0.7).toFloat(),
-                stream = request.optBoolean("stream", false)
+                stream = request.optBoolean("stream", false),
+                grammar = toolsAndFormat.grammar,
             )
 
             val parsedRequest = openAiChatParser.parse(request)
-            val result = parsedRequest.use { parsed ->
-                OpenAiChatDispatcher.dispatch(backend, parsed, options)
+            val effectiveMessages = if (toolsAndFormat.systemInstruction != null) {
+                listOf(ChatMessage("system", toolsAndFormat.systemInstruction)) + parsedRequest.messages
+            } else {
+                parsedRequest.messages
             }
+            val effectiveRequest = ParsedOpenAiChatRequest(
+                messages = effectiveMessages,
+                media = parsedRequest.media,
+                temporaryFiles = emptyList(),
+            )
+            val result = parsedRequest.use {
+                OpenAiChatDispatcher.dispatch(backend, effectiveRequest, options)
+            }
+            val toolParse = OpenAiToolsAndGrammar.parseToolCalls(
+                rawOutput = result.message,
+                allowedTools = toolsAndFormat.tools,
+                toolChoice = toolsAndFormat.toolChoice,
+            )
             requestsCompleted.incrementAndGet()
             decodeTokensPerSecondTotal.add(result.decodeTokensPerSecond)
             benchmarkStore.record(model, result)
@@ -348,6 +375,8 @@ class LocalApiServer(
             val benchmarkSignature = sha256Hex("$signaturePayload|$apiKey")
             val mobileCoreMetadata = JSONObject().apply {
                 put("backend", "llama.cpp")
+                put("accelerator", backend.acceleratorName())
+                put("grammar_constrained", toolsAndFormat.grammar != null)
                 put("prompt_eval_ms", result.promptEvalMs)
                 put("decode_tokens_per_second", result.decodeTokensPerSecond)
                 put("first_token_ms", result.firstTokenMs)
@@ -365,12 +394,13 @@ class LocalApiServer(
                     id = responseId,
                     created = created,
                     model = model,
-                    content = result.message,
-                    finishReason = result.finishReason,
+                    content = toolParse.content.orEmpty(),
+                    finishReason = toolParse.finishReason,
                     promptTokens = result.promptTokens,
                     completionTokens = result.completionTokens,
                     totalTokens = result.totalTokens,
-                    mobileCoreMetadata = mobileCoreMetadata
+                    mobileCoreMetadata = mobileCoreMetadata,
+                    toolCalls = toolParse.toolCalls,
                 )
                 newChunkedResponse(
                     Response.Status.OK,
@@ -395,10 +425,18 @@ class LocalApiServer(
                                     "message",
                                     JSONObject().apply {
                                         put("role", "assistant")
-                                        put("content", result.message)
+                                        put("content", toolParse.content ?: JSONObject.NULL)
+                                        if (toolParse.toolCalls.isNotEmpty()) {
+                                            put(
+                                                "tool_calls",
+                                                JSONArray().apply {
+                                                    toolParse.toolCalls.forEach { put(it.toOpenAiJson()) }
+                                                }
+                                            )
+                                        }
                                     }
                                 )
-                                put("finish_reason", result.finishReason)
+                                put("finish_reason", toolParse.finishReason)
                             }
                         )
                     })
@@ -421,6 +459,49 @@ class LocalApiServer(
             requestsFailed.incrementAndGet()
             Log.e(logTag, "chat_failed code=invalid_request type=${e.javaClass.simpleName}")
             apiError(ApiFailureCode.INVALID_REQUEST, "invalid request")
+        } finally {
+            runtimeOwnership.release()
+        }
+    }
+
+    private fun onEmbeddings(session: IHTTPSession): Response {
+        requestsTotal.incrementAndGet()
+        val body = try {
+            parseBody(session)
+        } catch (error: ApiRequestException) {
+            requestsFailed.incrementAndGet()
+            return apiError(error.failureCode, error.publicMessage)
+        }
+        if (!runtimeOwnership.tryAcquire()) {
+            requestsFailed.incrementAndGet()
+            inferenceBusyRejections.incrementAndGet()
+            return newFixedLengthResponse(
+                Response.Status.SERVICE_UNAVAILABLE,
+                "application/json",
+                OpenAiApiError.json(ApiFailureCode.RUNTIME_BUSY, "local inference runtime is busy"),
+            )
+        }
+        return try {
+            val result = embeddingsHandler.handle(body, modelManager.defaultModelId())
+            val status = when (result.statusCode) {
+                200 -> {
+                    requestsCompleted.incrementAndGet()
+                    Response.Status.OK
+                }
+                400 -> {
+                    requestsFailed.incrementAndGet()
+                    Response.Status.BAD_REQUEST
+                }
+                401 -> {
+                    requestsFailed.incrementAndGet()
+                    Response.Status.UNAUTHORIZED
+                }
+                else -> {
+                    requestsFailed.incrementAndGet()
+                    Response.Status.SERVICE_UNAVAILABLE
+                }
+            }
+            newFixedLengthResponse(status, "application/json", result.body)
         } finally {
             runtimeOwnership.release()
         }

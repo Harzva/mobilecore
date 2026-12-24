@@ -22,6 +22,10 @@ class QwenVisionRuntime(
     threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
 ) : Closeable {
     val modelId: String
+    private var closed: Boolean = false
+
+    val isVerifiedVlmActive: Boolean
+        get() = !closed && modelId.isNotBlank()
 
     init {
         require(modelFile.isFile && modelFile.length() > 0L) { "Qwen GGUF is missing: $modelFile" }
@@ -150,6 +154,7 @@ class QwenVisionRuntime(
     }
 
     override fun close() {
+        closed = true
         RuntimeBridge.unload()
     }
 

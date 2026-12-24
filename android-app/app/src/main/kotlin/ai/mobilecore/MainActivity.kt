@@ -25,7 +25,9 @@ import ai.mobilecore.runtime.BenchmarkScorer
 import ai.mobilecore.runtime.BenchmarkSpec
 import ai.mobilecore.runtime.GgufMetadataReader
 import ai.mobilecore.runtime.ModelLoadStatusContract
+import ai.mobilecore.runtime.ModelManager
 import ai.mobilecore.runtime.RuntimeBridge
+import ai.mobilecore.runtime.SharedPreferencesDefaultModelStore
 import ai.mobilecore.g2d.G2dBranchTool
 import ai.mobilecore.g2d.OxfordPetsG2dRunner
 import ai.mobilecore.g2d.OxfordPetsRunScale
@@ -72,12 +74,17 @@ import ai.mobilecore.ui.G2dValidationPresenter
 import ai.mobilecore.ui.G2dValidationRouteCounts
 import ai.mobilecore.ui.G2dValidationRunState
 import ai.mobilecore.ui.G2dValidationScreen
+import ai.mobilecore.ui.ApiConfigSnapshot
+import ai.mobilecore.ui.ApiConfigSnippetBuilder
 import ai.mobilecore.ui.HomeScreenPresenter
+import ai.mobilecore.ui.HomeStatusPresenter
 import ai.mobilecore.ui.IconBadgeView
+import ai.mobilecore.ui.ModelDeleteDialogPresenter
 import ai.mobilecore.ui.ModelLifecyclePhase
 import ai.mobilecore.ui.ModelLifecyclePresenter
 import ai.mobilecore.ui.ModelLifecycleTone
 import ai.mobilecore.ui.ModelLifecycleUiModel
+import ai.mobilecore.ui.RuntimeCapabilitiesUi
 import ai.mobilecore.ui.OmniLifecycleAction
 import ai.mobilecore.ui.OmniLifecycleCallbacks
 import ai.mobilecore.ui.OmniLifecyclePresenter
@@ -101,6 +108,7 @@ import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -125,8 +133,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.util.Size
 import android.view.Gravity
@@ -265,6 +276,8 @@ class MainActivity : Activity() {
     private var pendingModelPath: String? = null
     private var modelLoadFailurePath: String? = null
     private var modelLoadFailureMessage: String? = null
+    private var latestHealthJson: String? = null
+    private val defaultModelStore by lazy { SharedPreferencesDefaultModelStore(applicationContext) }
     private var modelLoadReceiverRegistered = false
     private var omniLifecycleSnapshot = OmniLifecycleSnapshot()
     private var omniStatusRefreshInFlight = false
@@ -1553,6 +1566,10 @@ class MainActivity : Activity() {
     private fun buildHeader(): View {
         val lifecycle = requiredBenchmarkModelLifecycle()
         val statusAccent = modelLifecycleAccent(lifecycle.tone)
+        val wordmark = SpannableStringBuilder("TuiMa").apply {
+            setSpan(ForegroundColorSpan(Palette.deepInk), 0, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Palette.blue), 3, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
@@ -1560,7 +1577,14 @@ class MainActivity : Activity() {
             addView(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(label("TuiMa", 22f, Palette.mint, Typeface.BOLD).apply { letterSpacing = -0.02f })
+                    addView(
+                        TextView(context).apply {
+                            text = wordmark
+                            textSize = 23f
+                            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                            letterSpacing = -0.02f
+                        }
+                    )
                     addView(space(2))
                     addView(label("端侧 AI 控制台", 11.5f, Palette.muted, Typeface.BOLD))
                 },
@@ -1568,8 +1592,8 @@ class MainActivity : Activity() {
             )
             runtimeChipText = label(lifecycle.statusLabel, 11f, statusAccent, Typeface.BOLD)
             addView(
-                chip(runtimeChipText, tint(statusAccent, 0.12f), statusAccent),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginStart = dp(10) }
+                chip(runtimeChipText, tint(statusAccent, 0.12f), Color.TRANSPARENT),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginStart = dp(10) }
             )
             contentDescription = "TuiMa 端侧 AI 控制台，标准模型${lifecycle.statusLabel}"
         }
@@ -1578,8 +1602,13 @@ class MainActivity : Activity() {
     private fun buildHomeDeviceOverview(): View {
         val profile = probeDeviceProfile()
         val telemetry = runCatching { AndroidBenchmarkTelemetry(applicationContext).sample() }.getOrNull()
-        val lifecycle = requiredBenchmarkModelLifecycle()
-        val lifecycleAccent = modelLifecycleAccent(lifecycle.tone)
+        val caps = currentRuntimeCapabilities(profile.backend)
+        val accelAccent = when {
+            caps.acceleratorLabel.contains("Vulkan", ignoreCase = true) ||
+                caps.acceleratorLabel.contains("Metal", ignoreCase = true) -> Palette.blue
+            caps.acceleratorLabel.contains("KleidiAI", ignoreCase = true) -> Palette.mintDark
+            else -> Palette.ink
+        }
         val availableRam = if (profile.availableRamMb >= 1024L) {
             "${"%.1f".format(Locale.US, profile.availableRamMb / 1024.0)} GB"
         } else {
@@ -1588,48 +1617,138 @@ class MainActivity : Activity() {
         val temperature = telemetry?.batteryTemperatureCelsius?.let {
             "${"%.1f".format(Locale.US, it)}°C"
         } ?: "检测中"
+        val batteryPercent = telemetry?.batteryPercent ?: 100
+        val tempColor = if ((telemetry?.batteryTemperatureCelsius ?: 0.0) >= 42.0) Palette.amber else Palette.deepInk
+        val batteryColor = if (batteryPercent < 20) Palette.danger else Palette.deepInk
 
-        return surfaceCard(Palette.mint, gradient = true) {
+        return surfaceCard(Palette.blue, gradient = false) {
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(
-                        IconBadgeView(context, "chip", Palette.mint),
-                        LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(11) }
+                        IconBadgeView(context, "chip", Palette.blue),
+                        LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(11) }
                     )
                     addView(
                         LinearLayout(context).apply {
                             orientation = LinearLayout.VERTICAL
-                            addView(label(profile.model, 15.5f, Palette.deepInk, Typeface.BOLD).apply { maxLines = 2 })
-                            addView(space(3))
-                            addView(label("${profile.abi} · ${profile.backend} · CPU", 11.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 2 })
+                            addView(label(profile.model, 15.5f, Palette.deepInk, Typeface.BOLD).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                            addView(space(2))
+                            addView(label("${profile.abi} · ${profile.coreCount} 核", 11.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 })
                         },
                         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     )
                     addView(
                         chip(
-                            label(lifecycle.statusLabel, 10.8f, lifecycleAccent, Typeface.BOLD),
-                            tint(lifecycleAccent, 0.10f),
-                            lifecycleAccent,
+                            label(caps.acceleratorLabel, 11f, accelAccent, Typeface.BOLD),
+                            tint(accelAccent, 0.10f),
+                            Color.TRANSPARENT,
                         ),
-                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginStart = dp(8) }
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply { marginStart = dp(8) }
                     )
                 }
             )
-            addView(space(14))
+            addView(space(10))
+            addView(buildCapabilityBadgeStrip(caps))
+            addView(space(12))
             addView(thinDivider())
             addView(space(12))
             addView(
                 LinearLayout(context).apply {
-                    addView(instrumentMetric("可用内存", availableRam, Palette.blue), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(instrumentMetric("CPU 核心", "${profile.coreCount} 核", Palette.sky), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(instrumentMetric("当前电量", telemetry?.let { "${it.batteryPercent}%" } ?: "检测中", Palette.mint), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(instrumentMetric("设备温度", temperature, if ((telemetry?.batteryTemperatureCelsius ?: 0.0) >= 42.0) Palette.amber else Palette.mint), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(instrumentMetric("可用内存", availableRam, Palette.deepInk), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(instrumentMetric("CPU 核心", "${profile.coreCount} 核", Palette.deepInk), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(instrumentMetric("当前电量", telemetry?.let { "${it.batteryPercent}%" } ?: "检测中", batteryColor), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(instrumentMetric("设备温度", temperature, tempColor), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 }
             )
-            addView(space(12))
-            addView(label("标准模型 · ${lifecycle.supportingText}", 11.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 2 })
         }
+    }
+
+    private fun currentRuntimeCapabilities(deviceBackendFallback: String = "cpu"): RuntimeCapabilitiesUi {
+        val accelJson = runCatching { RuntimeBridge.getAcceleratorInfo() }.getOrNull()
+        val infoJson = runCatching { RuntimeBridge.info() }.getOrNull()
+        val mergedInfo = when {
+            !infoJson.isNullOrBlank() && !accelJson.isNullOrBlank() -> runCatching {
+                val infoObj = JSONObject(infoJson)
+                val accelObj = JSONObject(accelJson)
+                accelObj.keys().forEach { key ->
+                    if (!infoObj.has(key)) infoObj.put(key, accelObj.opt(key))
+                }
+                infoObj.toString()
+            }.getOrDefault(infoJson)
+            !infoJson.isNullOrBlank() -> infoJson
+            else -> accelJson
+        }
+        return HomeStatusPresenter.parseAcceleratorAndCapabilities(
+            infoJson = mergedInfo,
+            healthJson = latestHealthJson,
+            deviceBackendFallback = deviceBackendFallback,
+        )
+    }
+
+    private fun buildCapabilityBadgeStrip(caps: RuntimeCapabilitiesUi): View {
+        val badges = HomeStatusPresenter.capabilityBadges(caps)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            badges.forEachIndexed { index, badge ->
+                val fg = if (badge.enabled) Palette.mintDark else Palette.muted
+                val bg = if (badge.enabled) tint(Palette.mintDark, 0.12f) else tint(Palette.muted, 0.09f)
+                val pill = TextView(context).apply {
+                    text = if (badge.enabled) "✓ ${badge.label}" else badge.label
+                    textSize = 10.5f
+                    setTextColor(fg)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    background = rounded(bg, Color.TRANSPARENT, 6f)
+                    contentDescription = "${badge.label}：${badge.detail}"
+                    maxLines = 1
+                }
+                addView(
+                    pill,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (index > 0) marginStart = dp(5)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun activeLocalApiToken(): String = ApiConfigSnippetBuilder.DEFAULT_TOKEN_PLACEHOLDER
+
+    private fun effectiveLocalModelId(): String {
+        val activeName = availableGgufModels().firstOrNull { canonicalModelPath(it.absolutePath) == activeModelPath }?.nameWithoutExtension
+        if (!activeName.isNullOrBlank()) return activeName
+        val persisted = defaultModelStore.getDefaultModelId()
+        if (!persisted.isNullOrBlank() && ModelManager.isSafeModelId(persisted)) return persisted
+        return findPreferredGguf()?.nameWithoutExtension ?: ApiConfigSnippetBuilder.DEFAULT_MODEL_ID
+    }
+
+    private fun currentApiConfigSnapshot(): ApiConfigSnapshot = ApiConfigSnapshot(
+        baseUrl = "http://$serviceHost:$servicePort/v1",
+        token = activeLocalApiToken(),
+        modelId = effectiveLocalModelId(),
+    )
+
+    private fun copyApiConfig() {
+        val config = currentApiConfigSnapshot()
+        val bundle = ApiConfigSnippetBuilder.buildClipboardBundle(config)
+        val clip = ClipData.newPlainText("MobileCore API Config", bundle)
+        if (config.token != ApiConfigSnippetBuilder.DEFAULT_TOKEN_PLACEHOLDER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(clip)
+        val statusMsg = ApiConfigSnippetBuilder.sanitizeForLog(
+            "已复制 API 配置（模型：${config.modelId}，令牌：${ApiConfigSnippetBuilder.maskTokenForDisplay(config.token)}）",
+            config.token,
+        )
+        routeStatusText?.text = statusMsg
+        updateStatus(statusMsg)
+        Toast.makeText(this, "API 配置已复制", Toast.LENGTH_SHORT).show()
     }
 
     private fun instrumentMetric(title: String, value: String, accent: Int): View {
@@ -1756,6 +1875,24 @@ class MainActivity : Activity() {
                 },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
             )
+            addView(space(10))
+            val defaultId = effectiveLocalModelId()
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(
+                        secondaryNeutralButton("复制 API 配置", true) { copyApiConfig() },
+                        LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) },
+                    )
+                    addView(
+                        secondaryNeutralButton("切换默认模型", true) { setTab(AppTab.MODELS) },
+                        LinearLayout.LayoutParams(0, dp(44), 1f),
+                    )
+                },
+            )
+            addView(space(6))
+            addView(label("默认模型：$defaultId · http://$serviceHost:$servicePort/v1", 10.8f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 })
         }
     }
 
@@ -2054,7 +2191,8 @@ class MainActivity : Activity() {
             "模型 ${formatBytes(modelBytes)}"
         }
         val localModels = availableGgufModels()
-        val activeName = localModels.firstOrNull { it.absolutePath == activeModelPath }?.nameWithoutExtension
+        val activeName = localModels.firstOrNull { canonicalModelPath(it.absolutePath) == activeModelPath }?.nameWithoutExtension
+        val storedDefaultId = defaultModelStore.getDefaultModelId()
         return surfaceCard(Palette.mint) {
             addView(cardHeader("本机模型库", storageLine, "chip", Palette.mint, "${localModels.size} 个"))
             addView(space(12))
@@ -2071,7 +2209,20 @@ class MainActivity : Activity() {
             addView(space(10))
             addView(readinessRow("运行时", activeName?.let { "已加载 ${displayModelName(it)}" } ?: "暂无已加载模型", activeName != null))
             addView(thinDivider())
+            addView(readinessRow("默认模型", storedDefaultId?.let(::displayModelName) ?: "未指定", !storedDefaultId.isNullOrBlank()))
+            addView(thinDivider())
             addView(readinessRow("本地文件", if (localModels.isEmpty()) "未下载" else "已下载 ${localModels.size} 个", localModels.isNotEmpty()))
+            if (localModels.isNotEmpty()) {
+                addView(space(10))
+                addView(thinDivider())
+                addView(space(10))
+                addView(label("已下载模型管理", 12f, Palette.deepInk, Typeface.BOLD))
+                addView(space(8))
+                localModels.forEachIndexed { idx, file ->
+                    if (idx > 0) addView(space(8))
+                    addView(buildLocalModelManageRow(file, storedDefaultId))
+                }
+            }
             addView(space(10))
             addView(
                 chipButton("复制模型目录", false) {
@@ -2083,6 +2234,192 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
         }
+    }
+
+    private fun buildLocalModelManageRow(file: File, storedDefaultId: String?): View {
+        val modelId = file.nameWithoutExtension
+        val canonical = canonicalModelPath(file.absolutePath)
+        val isActive = canonical != null && canonical == activeModelPath
+        val isDefault = !storedDefaultId.isNullOrBlank() && storedDefaultId.equals(modelId, ignoreCase = true)
+        val badgeText = when {
+            isActive && isDefault -> "运行中 · 默认"
+            isActive -> "运行中"
+            isDefault -> "默认"
+            else -> "已下载"
+        }
+        val badgeAccent = when {
+            isActive -> Palette.mintDark
+            isDefault -> Palette.blue
+            else -> Palette.muted
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(tint(badgeAccent, 0.05f), tint(badgeAccent, 0.22f), 14f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(
+                LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(
+                        LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(label(displayModelName(modelId), 13f, Palette.deepInk, Typeface.BOLD).apply { maxLines = 1 })
+                            addView(space(2))
+                            addView(label("${formatBytes(file.length())} · ${file.name}", 10.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 })
+                        },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                    )
+                    addView(
+                        chip(label(badgeText, 10f, badgeAccent, Typeface.BOLD), tint(badgeAccent, 0.12f), badgeAccent),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)).apply { marginStart = dp(8) },
+                    )
+                },
+            )
+            addView(space(8))
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    if (!isDefault) {
+                        addView(
+                            compactActionButton("设为默认", Palette.blue, true) {
+                                if (ModelManager.isSafeModelId(modelId)) {
+                                    defaultModelStore.setDefaultModelId(modelId)
+                                    Toast.makeText(this@MainActivity, "已设为默认模型：${displayModelName(modelId)}", Toast.LENGTH_SHORT).show()
+                                    updateStatus("默认模型已切换为 $modelId")
+                                    renderCurrentTab()
+                                }
+                            },
+                            LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) },
+                        )
+                    }
+                    if (!isActive) {
+                        addView(
+                            compactActionButton("切换加载", Palette.mintDark, true) {
+                                if (ModelManager.isSafeModelId(modelId)) {
+                                    defaultModelStore.setDefaultModelId(modelId)
+                                }
+                                ensureNotificationPermissionAndLoadModel(file)
+                            },
+                            LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) },
+                        )
+                    } else {
+                        addView(
+                            compactActionButton("卸载", Palette.amber, true) { unloadActiveModelFromUi() },
+                            LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) },
+                        )
+                    }
+                    addView(
+                        compactActionButton("删除", Palette.danger, true) { confirmLocalModelDelete(file) },
+                        LinearLayout.LayoutParams(0, dp(36), 1f),
+                    )
+                },
+            )
+        }
+    }
+
+    private fun isFileWithinModelDirs(file: File): Boolean {
+        val resolved = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        val allowedRoots = modelDirs().mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+        return resolved.isFile &&
+            resolved.extension.equals("gguf", ignoreCase = true) &&
+            allowedRoots.any { root -> resolved.path.startsWith(root.path + File.separator) }
+    }
+
+    private fun confirmLocalModelDelete(file: File) {
+        val canonical = canonicalModelPath(file.absolutePath)
+        val isLoaded = canonical != null && canonical == activeModelPath
+        val isPending = canonical != null && canonical == pendingModelPath
+        val isDefault = defaultModelStore.getDefaultModelId()?.equals(file.nameWithoutExtension, ignoreCase = true) == true
+        val pathAllowed = isFileWithinModelDirs(file)
+        if (isPending) {
+            Toast.makeText(this, "模型正在加载中，请稍候再删除", Toast.LENGTH_LONG).show()
+            return
+        }
+        val dialogUi = ModelDeleteDialogPresenter.present(
+            modelName = displayModelName(file.nameWithoutExtension),
+            sizeBytes = file.length(),
+            isLoaded = isLoaded,
+            isDefault = isDefault,
+            pathAllowed = pathAllowed,
+        )
+        val builder = AlertDialog.Builder(this)
+            .setTitle(dialogUi.title)
+            .setMessage(dialogUi.message)
+            .setNegativeButton(dialogUi.cancelLabel, null)
+        when {
+            !dialogUi.allowed && dialogUi.requiresUnloadFirst -> {
+                builder.setPositiveButton(dialogUi.confirmLabel) { _, _ -> unloadActiveModelFromUi() }
+            }
+            !dialogUi.allowed -> {
+                builder.setPositiveButton(dialogUi.confirmLabel, null)
+            }
+            else -> {
+                builder.setPositiveButton(dialogUi.confirmLabel) { _, _ -> executeSafeLocalModelDelete(file) }
+            }
+        }
+        builder.show()
+    }
+
+    private fun executeSafeLocalModelDelete(file: File) {
+        if (!isFileWithinModelDirs(file)) {
+            Toast.makeText(this, "路径校验未通过，已拒绝删除", Toast.LENGTH_LONG).show()
+            return
+        }
+        refreshRuntimeModelStateForDestructiveAction { refreshed ->
+            if (!refreshed) {
+                Toast.makeText(this, "无法确认运行时状态，未删除任何文件", Toast.LENGTH_LONG).show()
+                return@refreshRuntimeModelStateForDestructiveAction
+            }
+            val resolved = runCatching { file.canonicalFile }.getOrNull()
+            val canonical = resolved?.absolutePath
+            if (resolved == null || !isFileWithinModelDirs(resolved)) {
+                Toast.makeText(this, "路径校验未通过，已拒绝删除", Toast.LENGTH_LONG).show()
+                return@refreshRuntimeModelStateForDestructiveAction
+            }
+            if (canonical == activeModelPath || canonical == pendingModelPath) {
+                Toast.makeText(this, "模型仍在运行中，请先卸载后再删除", Toast.LENGTH_LONG).show()
+                return@refreshRuntimeModelStateForDestructiveAction
+            }
+            val reclaimed = resolved.length()
+            val deletedId = resolved.nameWithoutExtension
+            val deleted = runCatching { resolved.delete() }.getOrDefault(false)
+            if (deleted) {
+                if (defaultModelStore.getDefaultModelId()?.equals(deletedId, ignoreCase = true) == true) {
+                    defaultModelStore.setDefaultModelId(null)
+                }
+                Toast.makeText(this, "已删除模型，释放 ${formatBytes(reclaimed)}", Toast.LENGTH_SHORT).show()
+                updateStatus("已删除模型 $deletedId")
+                refreshRecommendationSnapshot()
+                syncBenchmarkReadiness()
+                renderCurrentTab()
+            } else {
+                Toast.makeText(this, "删除模型失败，文件保持不变", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun unloadActiveModelFromUi() {
+        callLocalApi(
+            path = "/mobilecore/model/unload",
+            method = "POST",
+            body = "{}",
+            retryCount = 1,
+            onResult = { status, _, _ ->
+                if (status in 200..299) {
+                    activeModelPath = null
+                    pendingModelPath = null
+                    runtimeReportsLoadedModel = false
+                    Toast.makeText(this, "模型已卸载", Toast.LENGTH_SHORT).show()
+                    updateStatus("模型已卸载")
+                    refreshRuntimeModelState()
+                    renderCurrentTab()
+                } else {
+                    Toast.makeText(this, "卸载失败，请重试", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onError = {
+                Toast.makeText(this, "本机服务不可达，未能卸载模型", Toast.LENGTH_SHORT).show()
+            },
+        )
     }
 
     private fun buildPlaygroundBrandCard(): View {
@@ -3534,6 +3871,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildApiEndpointCard(): View {
+        val caps = currentRuntimeCapabilities(probeDeviceProfile().backend)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(Palette.surface, Palette.stroke, 18f)
@@ -3544,16 +3882,18 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(IconBadgeView(context, "cloud", Palette.blue), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
                     addView(label("本机接口", 14f, tint(Palette.ink, 0.86f), Typeface.BOLD), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(chip(label("本地令牌", 12f, Palette.mintDark, Typeface.BOLD), Palette.mintPale, Palette.mint))
+                    addView(chip(label(caps.acceleratorLabel, 11f, Palette.mintDark, Typeface.BOLD), Palette.mintPale, Palette.mint))
                 }
             )
+            addView(space(10))
+            addView(buildCapabilityBadgeStrip(caps))
             addView(space(12))
             addView(
-                roundedTextBlock("http://127.0.0.1:8080"),
+                roundedTextBlock("http://$serviceHost:$servicePort/v1"),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
             )
             addView(space(8))
-            routeStatusText = label("请求只在本机服务内处理。", 12f, Palette.muted, Typeface.NORMAL)
+            routeStatusText = label("请求只在本机服务内处理 · 默认模型：${effectiveLocalModelId()}", 12f, Palette.muted, Typeface.NORMAL)
             addView(routeStatusText)
         }
     }
@@ -3693,47 +4033,68 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(
-                actionTile("复制命令", "复制示例", "chip", Palette.mint) { copyCurlExample() },
-                LinearLayout.LayoutParams(0, dp(126), 1f).apply { marginEnd = dp(6) }
+                actionTile("复制配置", "API + cURL", "chip", Palette.blue) { copyApiConfig() },
+                LinearLayout.LayoutParams(0, dp(96), 1f).apply { marginEnd = dp(6) }
             )
             addView(
-                actionTile("模型列表", "本机模型", "cube", Palette.sky) { runModelsProbe() },
-                LinearLayout.LayoutParams(0, dp(126), 1f).apply { marginStart = dp(6); marginEnd = dp(6) }
+                actionTile("模型列表", "本机模型", "cube", Palette.mintDark) { runModelsProbe() },
+                LinearLayout.LayoutParams(0, dp(96), 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
             )
             addView(
                 actionTile("试聊", "本机回复", "play", Palette.lavender) { runTestChat() },
-                LinearLayout.LayoutParams(0, dp(126), 1f).apply { marginStart = dp(6) }
+                LinearLayout.LayoutParams(0, dp(96), 1f).apply { marginStart = dp(6) }
             )
         }
     }
 
     private fun buildApiRoutesCard(): View {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.surface, Palette.stroke, 18f)
-            elevation = dp(2).toFloat()
-            setPadding(dp(16), dp(16), dp(16), dp(14))
-            addView(label("接口能力", 14f, tint(Palette.ink, 0.86f), Typeface.BOLD))
-            addView(space(10))
-            addView(routeRow("GET", "/v1/models", "查看本地 GGUF 模型") { runModelsProbe() })
-            addView(routeRow("POST", "/v1/chat/completions", "发送一条本机回复") { runTestChat() })
-            addView(routeRow("GET", "/metrics", "速度、首字、内存") { runMetricsProbe() })
-            addView(routeRow("GET", "/v1/benchmark/latest", "最新 TuiMa v2 报告") {
+        val routes = listOf(
+            ApiRouteItem("GET", "/health", "协议 v2、加速与能力状态") {
+                callLocalApi("/health", "GET", null, onResult = { status, body, elapsed ->
+                    routeStatusText?.text = if (status in 200..299) "健康检查正常 · ${elapsed}ms\n${body.take(240)}" else "健康检查失败 ($status)"
+                })
+            },
+            ApiRouteItem("GET", "/v1/models", "查看本地 GGUF 模型") { runModelsProbe() },
+            ApiRouteItem("POST", "/v1/chat/completions", "对话、Tools 与 JSON Schema") { runTestChat() },
+            ApiRouteItem("POST", "/v1/embeddings", "生成本机文本向量") {
+                val payload = """{"input":"mobilecore health check"}"""
+                callLocalApi("/v1/embeddings", "POST", payload, onResult = { status, body, elapsed ->
+                    routeStatusText?.text = if (status in 200..299) "向量接口正常 · ${elapsed}ms" else "向量接口返回 $status：${body.take(180)}"
+                })
+            },
+            ApiRouteItem("GET", "/metrics", "速度、首字、内存") { runMetricsProbe() },
+            ApiRouteItem("GET", "/v1/benchmark/latest", "最新 TuiMa v2 报告") {
                 callLocalApi("/v1/benchmark/latest", "GET", null, onResult = { status, body, _ ->
                     routeStatusText?.text = if (status in 200..299) body.take(500) else "暂无 v2 跑分报告"
                 })
-            })
-            addView(routeRow("GET", "/v1/recommendations", "按设备能力推荐") {
-                setTab(AppTab.HOME)
-            })
-            addView(routeRow("GET", "/leaderboard/local", "读取本机跑分榜") { runLocalLeaderboardProbe() })
-            addView(routeRow("GET", "/leaderboard/shared", "共享榜配置状态") { runSharedLeaderboardProbe() })
-            addView(routeRow("POST", "/leaderboard/shared", "上传本机榜记录") { runSharedLeaderboardSync() })
-            addView(routeRow("GET", "/vision/status", "视觉能力状态") { runVisionStatusProbe() })
-            addView(routeRow("GET", "/vision/models", "已导入视觉模型") { runVisionModelsProbe() })
-            addView(routeRow("POST", "/vision/diffusion", "扩散生成 readiness") { runVisionDiffusionProbe() })
+            },
+            ApiRouteItem("GET", "/v1/recommendations", "按设备能力推荐") { setTab(AppTab.HOME) },
+            ApiRouteItem("GET", "/leaderboard/local", "读取本机跑分榜") { runLocalLeaderboardProbe() },
+            ApiRouteItem("GET", "/leaderboard/shared", "共享榜配置状态") { runSharedLeaderboardProbe() },
+            ApiRouteItem("POST", "/leaderboard/shared", "上传本机榜记录") { runSharedLeaderboardSync() },
+            ApiRouteItem("GET", "/vision/status", "视觉能力状态") { runVisionStatusProbe() },
+            ApiRouteItem("GET", "/vision/models", "已导入视觉模型") { runVisionModelsProbe() },
+            ApiRouteItem("POST", "/vision/diffusion", "扩散生成 readiness") { runVisionDiffusionProbe() }
+        )
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Palette.surface, Palette.stroke, 14f)
+            setPadding(dp(16), dp(14), dp(16), dp(8))
+            addView(label("接口能力", 14.5f, Palette.deepInk, Typeface.BOLD))
+            addView(space(6))
+            routes.forEachIndexed { index, item ->
+                addView(routeRow(item.method, item.path, item.caption, item.onClick))
+                if (index != routes.lastIndex) addView(thinDivider())
+            }
         }
     }
+
+    private data class ApiRouteItem(
+        val method: String,
+        val path: String,
+        val caption: String,
+        val onClick: () -> Unit
+    )
 
     private fun buildSettingsCard(): View {
         return LinearLayout(this).apply {
@@ -4479,17 +4840,17 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(92)
-            background = ripple(rounded(tint(accent, 0.075f), tint(accent, 0.18f), 14f), accent)
+            minimumHeight = dp(90)
+            background = ripple(rounded(Palette.surface, Palette.stroke, 12f), accent)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
             addView(IconBadgeView(context, icon, accent), LinearLayout.LayoutParams(dp(30), dp(30)))
             addView(space(7))
-            addView(label(title, 11.5f, tint(Palette.ink, 0.62f), Typeface.BOLD).apply { maxLines = 1 })
-            addView(space(3))
-            addView(label(caption, 10.3f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 })
+            addView(label(title, 12.5f, Palette.deepInk, Typeface.BOLD).apply { maxLines = 1 })
+            addView(space(2))
+            addView(label(caption, 10.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 })
         }
     }
 
@@ -5163,14 +5524,14 @@ class MainActivity : Activity() {
             (tab == AppTab.SETTINGS && currentTab in setOf(
                 AppTab.GALLERY, AppTab.VISION_MODELS, AppTab.G2D_LAB, AppTab.VISION, AppTab.OMNI, AppTab.API
             ))
-        val accent = if (selected) Palette.mint else Palette.muted
+        val accent = if (selected) Palette.mintDark else Palette.muted
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            minimumHeight = dp(62)
-            setPadding(dp(2), dp(4), dp(2), dp(4))
+            gravity = Gravity.CENTER_HORIZONTAL
+            minimumHeight = dp(60)
+            setPadding(dp(2), dp(5), dp(2), dp(5))
             background = ripple(
-                rounded(Color.TRANSPARENT, Color.TRANSPARENT, 7f),
+                rounded(Color.TRANSPARENT, Color.TRANSPARENT, 8f),
                 accent
             )
             isClickable = true
@@ -5186,7 +5547,7 @@ class MainActivity : Activity() {
                     background = rounded(if (selected) Palette.mintDark else Color.TRANSPARENT, Color.TRANSPARENT, 2f)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
-                LinearLayout.LayoutParams(dp(22), dp(3)).apply { bottomMargin = dp(4) }
+                LinearLayout.LayoutParams(dp(20), dp(3)).apply { bottomMargin = dp(4) }
             )
             addView(
                 FrameLayout(context).apply {
@@ -5203,8 +5564,14 @@ class MainActivity : Activity() {
                 },
                 LinearLayout.LayoutParams(dp(24), dp(20))
             )
-            addView(space(2))
-            addView(label(title, 11f, accent, if (selected) Typeface.BOLD else Typeface.NORMAL).apply { maxLines = 1 })
+            addView(space(3))
+            addView(
+                label(title, 11f, accent, if (selected) Typeface.BOLD else Typeface.NORMAL).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
         }
     }
 
@@ -5294,38 +5661,93 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun routeRow(method: String, path: String, caption: String, onClick: () -> Unit): View {
-        val accent = if (method == "GET") Palette.mintDark else Palette.blue
-        return LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            background = ripple(rounded(Color.WHITE, Palette.stroke, 12f), accent)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-            addView(
-                chip(label(method, 12f, accent, Typeface.BOLD), tint(accent, 0.10f), accent),
-                LinearLayout.LayoutParams(dp(76), dp(34)).apply { marginEnd = dp(10) }
+    private fun secondaryNeutralButton(text: String, enabled: Boolean, onClick: () -> Unit): View {
+        return TextView(this).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            textSize = 12.5f
+            maxLines = 1
+            minimumHeight = dp(44)
+            setPadding(dp(10), 0, dp(10), 0)
+            setTextColor(Palette.deepInk)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            background = ripple(rounded(tint(Palette.ink, 0.06f), Palette.stroke, 8f), Palette.blue)
+            isClickable = enabled
+            isFocusable = enabled
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.52f
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                this,
+                10,
+                12,
+                1,
+                TypedValue.COMPLEX_UNIT_SP,
             )
-            addView(label(path, 13f, tint(Palette.ink, 0.76f), Typeface.BOLD).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(label(caption, 11.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
-                bottomMargin = dp(8)
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onClick()
             }
         }
     }
 
+    private fun routeRow(method: String, path: String, caption: String, onClick: () -> Unit): View {
+        val accent = if (method == "GET") Palette.mintDark else Palette.blue
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            background = ripple(rounded(Color.TRANSPARENT, Color.TRANSPARENT, 8f), accent)
+            setPadding(dp(2), dp(10), dp(2), dp(10))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(
+                TextView(context).apply {
+                    text = method
+                    textSize = 10.5f
+                    setTextColor(accent)
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = rounded(tint(accent, 0.11f), Color.TRANSPARENT, 5f)
+                },
+                LinearLayout.LayoutParams(dp(50), dp(24)).apply { marginEnd = dp(12) }
+            )
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(
+                        TextView(context).apply {
+                            text = path
+                            textSize = 13f
+                            setTextColor(Palette.deepInk)
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.MIDDLE
+                        }
+                    )
+                    addView(space(2))
+                    addView(label(caption, 11.5f, Palette.muted, Typeface.NORMAL).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(
+                label("›", 16f, Palette.muted, Typeface.NORMAL).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), 0, 0, 0)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            )
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
     private fun copyCurlExample() {
-        val command = """
-            curl -s http://127.0.0.1:8080/v1/chat/completions \
-              -H 'Authorization: Bearer local' \
-              -H 'Content-Type: application/json' \
-              -d '{"model":"local","messages":[{"role":"user","content":"Say hi from MobileCore"}],"max_tokens":48}'
-        """.trimIndent()
+        val config = currentApiConfigSnapshot()
+        val command = ApiConfigSnippetBuilder.buildCurlSnippet(config)
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("MobileCore cURL", command))
-        routeStatusText?.text = "已复制 cURL 示例"
+        routeStatusText?.text = "已复制 cURL 示例（模型：${config.modelId}）"
         Toast.makeText(this, "cURL 已复制", Toast.LENGTH_SHORT).show()
     }
 
@@ -5632,6 +6054,7 @@ class MainActivity : Activity() {
                     completeRuntimeModelStateRefresh(success = false)
                     return@callLocalApi
                 }
+                latestHealthJson = body
                 val loaded = health.optBoolean("model_loaded", false)
                 runtimeReportsLoadedModel = loaded
                 val activeId = health.optString("active_model").takeIf { it.isNotBlank() && it != "null" }
@@ -5653,7 +6076,7 @@ class MainActivity : Activity() {
                     modelLoadFailureMessage = null
                 }
                 reconcilePlaygroundRuntimeTruth(resolvedPath)
-                if (currentTab in setOf(AppTab.HOME, AppTab.MODELS, AppTab.PLAYGROUND, AppTab.TEST)) renderCurrentTab()
+                if (currentTab in setOf(AppTab.HOME, AppTab.MODELS, AppTab.PLAYGROUND, AppTab.TEST, AppTab.API)) renderCurrentTab()
                 completeRuntimeModelStateRefresh(success = true)
             },
             onError = {

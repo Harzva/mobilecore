@@ -1,5 +1,7 @@
 package ai.mobilecore.ui
 
+import org.json.JSONObject
+
 enum class StandardModelDownloadPhase {
     IDLE,
     DOWNLOADING,
@@ -84,4 +86,197 @@ object HomeScreenPresenter {
         val mb = bytes / (1024.0 * 1024.0)
         return if (mb >= 1024.0) "%.1f GB".format(mb / 1024.0) else "%.0f MB".format(mb)
     }
+}
+
+data class ApiConfigSnapshot(
+    val baseUrl: String = ApiConfigSnippetBuilder.DEFAULT_BASE_URL,
+    val token: String = ApiConfigSnippetBuilder.DEFAULT_TOKEN_PLACEHOLDER,
+    val modelId: String = ApiConfigSnippetBuilder.DEFAULT_MODEL_ID,
+)
+
+object ApiConfigSnippetBuilder {
+    const val DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
+    const val DEFAULT_TOKEN_PLACEHOLDER = "local"
+    const val DEFAULT_MODEL_ID = "local"
+
+    fun effectiveToken(token: String?): String =
+        token?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_TOKEN_PLACEHOLDER
+
+    fun effectiveModelId(modelId: String?): String =
+        modelId?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_MODEL_ID
+
+    fun effectiveBaseUrl(baseUrl: String?): String =
+        baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: DEFAULT_BASE_URL
+
+    fun maskTokenForDisplay(token: String?): String {
+        val effective = effectiveToken(token)
+        if (effective == DEFAULT_TOKEN_PLACEHOLDER) return DEFAULT_TOKEN_PLACEHOLDER
+        return if (effective.length > 4) "••••${effective.takeLast(4)}" else "••••"
+    }
+
+    fun sanitizeForLog(text: String, token: String?): String {
+        val effective = token?.trim()?.takeIf { it.isNotEmpty() && it != DEFAULT_TOKEN_PLACEHOLDER } ?: return text
+        return text.replace(effective, maskTokenForDisplay(effective))
+    }
+
+    fun buildCurlSnippet(config: ApiConfigSnapshot): String {
+        val baseUrl = effectiveBaseUrl(config.baseUrl)
+        val token = effectiveToken(config.token)
+        val modelId = effectiveModelId(config.modelId)
+        val safeModelJson = JSONObject.quote(modelId)
+        return """
+            curl -s $baseUrl/chat/completions \
+              -H 'Authorization: Bearer $token' \
+              -H 'Content-Type: application/json' \
+              -d '{"model":$safeModelJson,"messages":[{"role":"user","content":"Say hi from MobileCore"}],"max_tokens":48}'
+        """.trimIndent()
+    }
+
+    fun buildMobileCodeConfigSnippet(config: ApiConfigSnapshot): String {
+        val baseUrl = effectiveBaseUrl(config.baseUrl)
+        val token = effectiveToken(config.token)
+        val modelId = effectiveModelId(config.modelId)
+        return JSONObject()
+            .put("provider", "mobilecore_local")
+            .put("base_url", baseUrl)
+            .put("api_key", token)
+            .put("model", modelId)
+            .toString(2)
+    }
+
+    fun buildClipboardBundle(config: ApiConfigSnapshot): String {
+        val baseUrl = effectiveBaseUrl(config.baseUrl)
+        val token = effectiveToken(config.token)
+        val modelId = effectiveModelId(config.modelId)
+        return buildString {
+            appendLine("# MobileCore Local API Config")
+            appendLine("BASE_URL=$baseUrl")
+            appendLine("API_KEY=$token")
+            appendLine("MODEL_ID=$modelId")
+            appendLine()
+            appendLine("# MobileCode JSON")
+            appendLine(buildMobileCodeConfigSnippet(config))
+            appendLine()
+            appendLine("# cURL")
+            append(buildCurlSnippet(config))
+        }
+    }
+}
+
+data class RuntimeCapabilitiesUi(
+    val accelerator: String = "cpu",
+    val acceleratorLabel: String = "CPU",
+    val gpuLayers: Int = 0,
+    val toolCalling: Boolean = false,
+    val structuredOutputs: Boolean = false,
+    val embeddings: Boolean = false,
+    val visionInput: Boolean = false,
+    val audioInput: Boolean = false,
+    val source: String = "fallback",
+)
+
+data class CapabilityBadgeUi(
+    val label: String,
+    val enabled: Boolean,
+    val detail: String,
+)
+
+object HomeStatusPresenter {
+    fun parseAcceleratorAndCapabilities(
+        infoJson: String?,
+        healthJson: String?,
+        deviceBackendFallback: String = "cpu",
+    ): RuntimeCapabilitiesUi {
+        val info = infoJson?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val health = healthJson?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val capabilities = health?.optJSONObject("capabilities")
+
+        val rawAccelerator = sequenceOf(
+            health?.optString("accelerator"),
+            info?.optString("accelerator"),
+            info?.optString("backend"),
+            deviceBackendFallback,
+        ).firstOrNull { !it.isNullOrBlank() && !it.equals("stub", ignoreCase = true) && !it.equals("null", ignoreCase = true) }
+            ?.trim()
+            ?.lowercase()
+            ?: "cpu"
+
+        val normalizedAccelerator = normalizeAccelerator(rawAccelerator)
+        val gpuLayers = when {
+            health != null && health.has("n_gpu_layers") -> health.optInt("n_gpu_layers", 0)
+            info != null && info.has("n_gpu_layers") -> info.optInt("n_gpu_layers", 0)
+            info != null && info.has("gpuLayers") -> info.optInt("gpuLayers", 0)
+            else -> 0
+        }.coerceAtLeast(0)
+
+        val toolCalling = capabilities?.optBoolean("tool_calling", false)
+            ?: health?.optBoolean("tool_calling", false)
+            ?: info?.optBoolean("grammarSupported", false)
+            ?: false
+        val structuredOutputs = capabilities?.optBoolean("structured_outputs", false)
+            ?: health?.optBoolean("structured_outputs", false)
+            ?: info?.optBoolean("grammarSupported", false)
+            ?: false
+        val embeddings = capabilities?.optBoolean("embeddings", false)
+            ?: health?.optBoolean("embeddings", false)
+            ?: info?.optBoolean("embeddingsSupported", false)
+            ?: false
+        val visionInput = capabilities?.optBoolean("vision_input", false)
+            ?: health?.optBoolean("vision_input", false)
+            ?: info?.optBoolean("visionInput", false)
+            ?: false
+        val audioInput = capabilities?.optBoolean("audio_input", false)
+            ?: health?.optBoolean("audio_input", false)
+            ?: info?.optBoolean("audioInput", false)
+            ?: false
+
+        val source = when {
+            health != null -> "health"
+            info != null -> "native"
+            else -> "fallback"
+        }
+
+        return RuntimeCapabilitiesUi(
+            accelerator = normalizedAccelerator,
+            acceleratorLabel = acceleratorDisplayLabel(normalizedAccelerator, gpuLayers),
+            gpuLayers = gpuLayers,
+            toolCalling = toolCalling,
+            structuredOutputs = structuredOutputs,
+            embeddings = embeddings,
+            visionInput = visionInput,
+            audioInput = audioInput,
+            source = source,
+        )
+    }
+
+    fun normalizeAccelerator(raw: String?): String {
+        val value = raw?.trim()?.lowercase().orEmpty()
+        return when {
+            value.contains("vulkan") -> "vulkan"
+            value.contains("kleidiai") || value.contains("kleidi") -> "cpu_kleidiai"
+            value.contains("metal") -> "metal"
+            value.contains("opencl") -> "opencl"
+            value.contains("nnapi") -> "nnapi"
+            else -> "cpu"
+        }
+    }
+
+    fun acceleratorDisplayLabel(accelerator: String, gpuLayers: Int = 0): String {
+        return when (normalizeAccelerator(accelerator)) {
+            "vulkan" -> if (gpuLayers > 0) "Vulkan GPU · ${gpuLayers}层" else "Vulkan GPU"
+            "cpu_kleidiai" -> "CPU · KleidiAI"
+            "metal" -> if (gpuLayers > 0) "Metal GPU · ${gpuLayers}层" else "Metal GPU"
+            "opencl" -> "OpenCL"
+            "nnapi" -> "NNAPI"
+            else -> "CPU"
+        }
+    }
+
+    fun capabilityBadges(caps: RuntimeCapabilitiesUi): List<CapabilityBadgeUi> = listOf(
+        CapabilityBadgeUi("Tools", caps.toolCalling, if (caps.toolCalling) "支持工具调用" else "未启用"),
+        CapabilityBadgeUi("JSON", caps.structuredOutputs, if (caps.structuredOutputs) "支持结构化输出" else "未启用"),
+        CapabilityBadgeUi("Embed", caps.embeddings, if (caps.embeddings) "支持向量嵌入" else "未启用"),
+        CapabilityBadgeUi("Vision", caps.visionInput, if (caps.visionInput) "已挂载视觉输入" else "未挂载"),
+        CapabilityBadgeUi("Audio", caps.audioInput, if (caps.audioInput) "已挂载音频输入" else "未挂载"),
+    )
 }

@@ -120,30 +120,49 @@ internal class OmniLocalController(
             activeRuntimeProjector != null &&
             (runtimeMultimodal?.imageInput == true || runtimeMultimodal?.audioInput == true)
         val multimodalLoaded = qwenOmniLoaded || genericMultimodalLoaded
+        val imageInputAvailable = when {
+            qwenOmniLoaded -> native.optBoolean("visionInput", false)
+            genericMultimodalLoaded -> runtimeMultimodal?.imageInput == true
+            else -> false
+        }
+        val audioInputAvailable = when {
+            qwenOmniLoaded -> native.optBoolean("audioInput", false)
+            genericMultimodalLoaded -> runtimeMultimodal?.audioInput == true
+            else -> false
+        }
+        val activeAccelerator = native.optString("accelerator", "")
+            .ifBlank { backend.acceleratorName() }
+            .ifBlank { "cpu" }
+        // Honestly report VLM rerank disabled unless a verified VLM/Omni with image input is actively loaded.
+        val vlmRerankEnabled = loaded && multimodalLoaded && imageInputAvailable
         val base = MobileCoreHealthSnapshot(
             version = version,
             activeModel = activeModel,
             quantization = activeRuntimeModel?.quantization ?: "unknown",
             modelLoaded = loaded,
             runtime = if (multimodalLoaded) "llama.cpp/libmtmd" else "llama.cpp",
-            backend = "cpu",
+            backend = activeAccelerator,
             llamaRevision = Qwen25Omni3bArtifacts.LLAMA_CPP_REVISION,
             capabilities = ModalityCapabilities(
                 textInput = loaded,
-                imageInput = when {
-                    qwenOmniLoaded -> native.optBoolean("visionInput", false)
-                    genericMultimodalLoaded -> runtimeMultimodal?.imageInput == true
-                    else -> false
-                },
-                audioInput = when {
-                    qwenOmniLoaded -> native.optBoolean("audioInput", false)
-                    genericMultimodalLoaded -> runtimeMultimodal?.audioInput == true
-                    else -> false
-                },
+                imageInput = imageInputAvailable,
+                audioInput = audioInputAvailable,
                 videoInput = false,
                 textOutput = loaded,
                 audioOutput = false,
+                toolCalling = loaded && (backend.supportsToolCalling() ||
+                    native.optBoolean("toolCalling", false) ||
+                    native.optBoolean("grammarSupported", false)),
+                structuredOutputs = loaded && (backend.supportsStructuredOutputs() ||
+                    native.optBoolean("structuredOutputs", false) ||
+                    native.optBoolean("grammarSupported", false)),
+                embeddings = loaded && (backend.supportsEmbeddings() ||
+                    native.optBoolean("embeddings", false) ||
+                    native.optBoolean("embeddingsSupported", false)),
+                vlmRerankEnabled = vlmRerankEnabled,
             ),
+            accelerator = activeAccelerator,
+            vlmRerankEnabled = vlmRerankEnabled,
             mainArtifact = if (loaded && activeRuntimeModel != null && !qwenOmniLoaded) {
                 activeArtifactHealth ?: ArtifactHealth(
                     fileName = File(activeRuntimeModel.path).name,

@@ -18,14 +18,15 @@ class MockRuntimeBackend(private val context: Context) : RuntimeBackend, Multimo
 
     override fun backendInfo(): BackendInfo {
         if (RuntimeBridge.isLibraryReady()) {
-            val info = JSONObject(RuntimeBridge.info())
+            val info = runCatching { JSONObject(RuntimeBridge.info()) }.getOrElse { JSONObject() }
+            val accel = acceleratorName()
             return BackendInfo(
-                id = info.optString("id", "android-llama-cpp-native-stub"),
+                id = info.optString("id", "android-llama-cpp-native"),
                 platform = "android",
                 engine = info.optString("backend", "llama.cpp"),
                 modelFormats = listOf("gguf"),
-                acceleration = listOf("cpu"),
-                status = info.optString("status", "stub")
+                acceleration = listOf(accel),
+                status = info.optString("status", "ready")
             )
         }
 
@@ -39,6 +40,55 @@ class MockRuntimeBackend(private val context: Context) : RuntimeBackend, Multimo
         )
     }
 
+    override fun acceleratorName(): String {
+        if (!RuntimeBridge.isLibraryReady()) return "cpu"
+        val accelJson = runCatching { JSONObject(RuntimeBridge.getAcceleratorInfo()) }.getOrNull()
+        val fromAccel = accelJson?.optString("accelerator", "")?.trim().orEmpty()
+        if (fromAccel.isNotEmpty()) return fromAccel
+        val info = runCatching { JSONObject(RuntimeBridge.info()) }.getOrElse { JSONObject() }
+        return info.optString("accelerator", "cpu").ifBlank { "cpu" }
+    }
+
+    override fun supportsToolCalling(): Boolean {
+        if (!RuntimeBridge.isLibraryReady()) return false
+        val info = runCatching { JSONObject(RuntimeBridge.info()) }.getOrElse { JSONObject() }
+        return info.optBoolean("toolCalling", false) || info.optBoolean("grammarSupported", false)
+    }
+
+    override fun supportsStructuredOutputs(): Boolean {
+        if (!RuntimeBridge.isLibraryReady()) return false
+        val info = runCatching { JSONObject(RuntimeBridge.info()) }.getOrElse { JSONObject() }
+        return info.optBoolean("grammarSupported", false) ||
+            info.optBoolean("structuredOutputs", false) ||
+            info.optBoolean("grammar", false)
+    }
+
+    override fun supportsEmbeddings(): Boolean {
+        if (!RuntimeBridge.isLibraryReady()) return false
+        val info = runCatching { JSONObject(RuntimeBridge.info()) }.getOrElse { JSONObject() }
+        return info.optBoolean("embeddingsSupported", false) || info.optBoolean("embeddings", false)
+    }
+
+    override fun embed(inputs: List<String>, model: String): EmbeddingResult {
+        if (!RuntimeBridge.isLibraryReady() || !isModelLoaded()) {
+            throw UnsupportedOperationException("embeddings_not_supported")
+        }
+        val vectors = inputs.map { text ->
+            val vec = RuntimeBridge.embed(text)
+            if (vec.isEmpty()) {
+                throw IllegalStateException("native embedding returned empty vector")
+            }
+            vec
+        }
+        val tokens = inputs.sumOf { (it.length + 3) / 4 }.coerceAtLeast(inputs.size)
+        return EmbeddingResult(
+            model = activeModel ?: model,
+            embeddings = vectors,
+            promptTokens = tokens,
+            totalTokens = tokens
+        )
+    }
+
     override fun loadModel(modelPath: String, options: LoadOptions): LoadResult {
         val start = SystemClock.elapsedRealtime()
         activeModel = null
@@ -46,7 +96,7 @@ class MockRuntimeBackend(private val context: Context) : RuntimeBackend, Multimo
         activeProjector = null
         activeProjectorCanonicalPath = null
         val nativeResult = JSONObject(
-            RuntimeBridge.loadModel(modelPath, options.contextLength, options.threads)
+            RuntimeBridge.loadModel(modelPath, options.contextLength, options.threads, options.gpuLayers)
         )
         val candidateModel = nativeResult.optString(
             "modelId",
@@ -131,7 +181,13 @@ class MockRuntimeBackend(private val context: Context) : RuntimeBackend, Multimo
         val prompt = messages.joinToString("\n") { "${it.role}: ${it.content}" }
         val startedAt = SystemClock.elapsedRealtime()
         val rawAnswer = if (RuntimeBridge.isLibraryReady()) {
-            RuntimeBridge.chat(options.model, prompt, options.maxTokens, options.temperature)
+            RuntimeBridge.chat(
+                options.model,
+                prompt,
+                options.maxTokens,
+                options.temperature,
+                options.grammar,
+            )
         } else {
             "Mock response: 这是当前 MobileCore 骨架返回的演示文本。你问的是「${messages.lastOrNull()?.content ?: ""}」。"
         }
